@@ -215,7 +215,6 @@ $('bLayers').addEventListener('click', () => {
       sel: k === baseKey, fn: () => setBase(k)
     })),
     { label: 'Rutas señalizadas GR / PR / SL', icon: '〰', color: '#C8643B', toggle: trails, fn: v => setTrails(v) },
-    { label: 'Sitios en el mapa…', sub: 'Agua, refugios, alojamiento, emergencias…', icon: '★', color: '#B07A10', fn: sitesSheet },
     { label: 'Elegir hoja del mapa militar…', icon: '⚙', color: '#4E5B31', fn: chooseMilitary }
   ]);
 });
@@ -1311,13 +1310,11 @@ $('bMenu').addEventListener('click', () => listSheet('Senda', [
   { label: 'Exportar mis puntos (GPX)', icon: '⇪', color: '#2F5D46', fn: () => points.length
       ? shareGpx('Mis puntos Senda', gpxXml('Mis puntos Senda', [], points.map(p => ({ lat: p.lat, lon: p.lon, name: p.title, desc: [(USER_CATS[p.cat] || {}).l, p.note].filter(Boolean).join(' · ') }))))
       : status('No tienes puntos marcados', 2500) },
-  { label: 'Sitios en el mapa', sub: 'Agua, refugios, alojamiento, emergencias…', icon: '★', color: '#B07A10', fn: sitesSheet },
   { label: 'Aviso fuera de ruta', sub: `A ${store.get('offRoute', 30)} m de la ruta`, icon: '!', color: '#E65100', fn: offRouteSheet },
   { label: 'Zonas guardadas y espacio', icon: '▤', color: '#455A64', fn: storageInfo },
   { label: 'Instalar en el móvil', icon: '▣', color: '#455A64', fn: installHelp },
   { label: 'Ayuda y fuentes de los mapas', icon: '?', color: '#455A64', fn: () => alertSheet('Cómo usar Senda', HELP) },
-  ...(isAdmin() ? [{ label: 'Añadir usuario', sub: 'Darle acceso a alguien nuevo', icon: '+', color: '#1B3352', fn: () => navigator.onLine ? newUserSheet() : alertSheet('Sin conexión', 'Para añadir usuarios necesitas internet.') },
-    { label: 'Usuarios', sub: 'Ver todos, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel }] : []),
+  ...(isAdmin() ? [{ label: 'Usuarios', sub: 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel }] : []),
   { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet }
 ]));
 function pointsList() {
