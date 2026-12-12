@@ -73,6 +73,29 @@ revoke execute on function public.admin_set_password(uuid, text) from anon;
 revoke execute on function public.admin_delete_user(uuid) from anon;
 revoke execute on function public.touch() from anon;
 
+-- El administrador crea un usuario (el registro público está desactivado)
+create or replace function public.admin_create_user(p_email text, p_password text, p_name text default '', p_admin boolean default false)
+returns uuid language plpgsql security definer set search_path = public, extensions, auth as $$
+declare uid uuid := gen_random_uuid();
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  if length(p_password) < 6 then raise exception 'La contraseña debe tener al menos 6 caracteres'; end if;
+  if exists (select 1 from auth.users where lower(email) = lower(p_email)) then raise exception 'Ya existe un usuario con ese correo'; end if;
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, email_change, email_change_token_new, recovery_token)
+  values ('00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated', lower(p_email),
+    extensions.crypt(p_password, extensions.gen_salt('bf')), now(),
+    '{"provider":"email","providers":["email"]}', jsonb_build_object('name', p_name), now(), now(), '', '', '', '');
+  insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  values (gen_random_uuid(), uid, uid::text,
+    jsonb_build_object('sub', uid::text, 'email', lower(p_email), 'email_verified', true), 'email', now(), now(), now());
+  update public.profiles set approved = true, name = p_name, role = case when p_admin then 'admin' else 'user' end where id = uid;
+  return uid;
+end; $$;
+revoke execute on function public.admin_create_user(text, text, text, boolean) from anon;
+grant execute on function public.admin_create_user(text, text, text, boolean) to authenticated;
+
 -- Permisos para la API (el proyecto no da acceso automático a tablas nuevas)
 grant usage on schema public to anon, authenticated;
 grant select, update on public.profiles to authenticated;
