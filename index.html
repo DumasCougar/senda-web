@@ -55,6 +55,22 @@
   </div>
 </div>
 
+
+<div id="login" class="login" hidden>
+  <form id="loginForm" class="login-card" autocomplete="on">
+    <img src="icons/icon-192.png" alt="" width="72" height="72">
+    <h1>Senda</h1>
+    <p class="lead">Rutas a pie y en 4x4, también sin cobertura.</p>
+    <label for="lEmail">Correo</label>
+    <input id="lEmail" type="email" autocomplete="username" required>
+    <label for="lPass">Contraseña</label>
+    <input id="lPass" type="password" autocomplete="current-password" required>
+    <button id="lBtn" type="submit" class="rec">Entrar</button>
+    <p id="lMsg" class="msg" role="alert"></p>
+    <p class="hint">El acceso lo da el administrador. Si no tienes cuenta, pídesela.</p>
+  </form>
+</div>
+
 <input id="fileGpx" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden>
 
 <script src="vendor/leaflet.js"></script>

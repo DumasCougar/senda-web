@@ -65,3 +65,23 @@ button{font:inherit;color:inherit;cursor:pointer}
 .leaflet-control-attribution{font-size:9px;background:#f7f2e6cc!important}
 .leaflet-control-scale{margin-bottom:calc(86px + var(--sb))!important}
 .leaflet-control-scale-line{background:#f7f2e6cc;border-color:var(--ink)}
+
+.login{position:fixed;inset:0;z-index:2000;background:var(--forest);display:grid;place-items:center;padding:20px calc(20px + var(--sr)) calc(20px + var(--sb)) calc(20px + var(--sl))}
+.login[hidden]{display:none}
+.login-card{width:100%;max-width:380px;background:var(--cream);border-radius:24px;padding:28px 24px;box-shadow:0 10px 40px #0004}
+.login-card img{display:block;border-radius:18px;margin-bottom:10px}
+.login-card h1{margin:0;font-size:34px;line-height:1.05;color:var(--forest)}
+.login-card .lead{margin:6px 0 14px;color:var(--soft)}
+.login-card label{display:block;font-size:13px;color:var(--soft);margin:12px 0 4px}
+.login-card input{width:100%;font:inherit;font-size:16px;padding:12px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
+.login-card input:focus-visible{outline:3px solid var(--terra);outline-offset:1px}
+.login-card .rec{width:100%;margin-top:18px;font-size:16px}
+.login-card .msg{color:#a3271d;min-height:1.4em;margin:10px 0 0;font-size:14px}
+.login-card .hint{font-size:13px;color:var(--soft);margin:4px 0 0}
+.users{display:grid;gap:8px;margin:6px 0}
+.user{border:1.5px solid var(--line);background:#fff;border-radius:14px;padding:10px 12px;text-align:left;display:block;width:100%}
+.user b{display:block}.user small{color:var(--soft);display:block}
+.tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:9px;margin:4px 4px 0 0;background:#e8efe9;color:var(--forest)}
+.tag.off{background:#f6e3df;color:#a3271d}.tag.adm{background:#f4e6d0;color:#8a5a12}
+.sheet .check{display:flex;gap:10px;align-items:center;margin-top:12px;color:var(--ink);font-size:15px}
+.sheet .check input{width:22px;height:22px}

@@ -599,6 +599,149 @@ if (rec.on) {
 }
 drawStats();
 
+
+// ------------------------------------------------------------------ usuarios (Supabase)
+const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
+const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
+let session = store.get('session', null);   // {access_token, refresh_token, expires_at, user:{id,email}}
+let profile = store.get('profile', null);    // {role, approved, name, email}
+
+async function authFetch(path, body) {
+  const r = await fetch(SUPA + path, { method: 'POST', headers: { apikey: SUPA_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error_description || j.msg || j.message || 'Error ' + r.status); e.status = r.status; throw e; }
+  return j;
+}
+function saveSession(j) {
+  session = { access_token: j.access_token, refresh_token: j.refresh_token,
+    expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600), user: { id: j.user.id, email: j.user.email } };
+  store.set('session', session);
+}
+async function ensureFresh() {
+  if (!session) throw new Error('Sin sesión');
+  if (session.expires_at - 60 > Date.now() / 1000) return;
+  saveSession(await authFetch('/auth/v1/token?grant_type=refresh_token', { refresh_token: session.refresh_token }));
+}
+async function api(path, { method = 'GET', body, prefer } = {}) {
+  await ensureFresh();
+  const h = { apikey: SUPA_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' };
+  if (prefer) h.Prefer = prefer;
+  const r = await fetch(SUPA + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch {}
+  if (!r.ok) throw new Error((j && (j.message || j.msg || j.error_description)) || 'Error ' + r.status);
+  return j;
+}
+const rpc = (fn, args) => api('/rest/v1/rpc/' + fn, { method: 'POST', body: args || {} });
+
+async function loadProfile() {
+  const rows = await api('/rest/v1/profiles?select=*&id=eq.' + session.user.id);
+  profile = rows && rows[0] ? rows[0] : null;
+  store.set('profile', profile);
+  return profile;
+}
+function logout(msg) {
+  const s = session; session = null; profile = null;
+  store.set('session', null); store.set('profile', null);
+  if (s) fetch(SUPA + '/auth/v1/logout', { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + s.access_token } }).catch(() => {});
+  showLogin(msg);
+}
+function showLogin(msg) {
+  closeSheet();
+  $('login').hidden = false; $('lMsg').textContent = msg || '';
+  setTimeout(() => $('lEmail').focus(), 50);
+}
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('lBtn'); btn.disabled = true; btn.textContent = 'Entrando…'; $('lMsg').textContent = '';
+  try {
+    saveSession(await authFetch('/auth/v1/token?grant_type=password', { email: $('lEmail').value.trim(), password: $('lPass').value }));
+    const p = await loadProfile();
+    if (!p || !p.approved) { logout('Tu cuenta no tiene acceso. Pídeselo al administrador.'); }
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
+  } catch (err) {
+    $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
+      : /invalid/i.test(err.message) ? 'Correo o contraseña incorrectos.' : err.message;
+  }
+  btn.disabled = false; btn.textContent = 'Entrar';
+});
+// Comprueba en segundo plano que la cuenta sigue activa. Sin cobertura, se sigue usando.
+async function verifyAccess() {
+  if (!session) return showLogin();
+  if (!navigator.onLine) return;
+  try {
+    const p = await loadProfile();
+    if (!p || !p.approved) return logout('Tu acceso a Senda se ha retirado. Habla con el administrador.');
+    rpc('touch').catch(() => {});
+  } catch (err) {
+    if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
+  }
+}
+const isAdmin = () => !!(profile && profile.approved && profile.role === 'admin');
+
+function accountSheet() {
+  openSheet('Mi cuenta', `<p>${esc(session?.user?.email || '')}${isAdmin() ? '\nAdministrador' : ''}</p>
+    <label for="nPass">Nueva contraseña</label><input id="nPass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres">`, [
+    { label: 'Cerrar sesión', cls: 'danger', fn: () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout()) },
+    { label: 'Cerrar' },
+    { label: 'Cambiar contraseña', cls: 'main', keep: true, fn: async () => {
+      const pw = $('nPass').value;
+      if (pw.length < 6) return status('La contraseña debe tener al menos 6 caracteres', 3000);
+      try { await ensureFresh(); const r = await fetch(SUPA + '/auth/v1/user', { method: 'PUT', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.msg || j.message || 'Error ' + r.status); }
+        closeSheet(); status('Contraseña cambiada ✓', 3000);
+      } catch (err) { status('No se pudo cambiar: ' + esc(err.message), 5000); }
+    } }
+  ]);
+}
+
+// ------------------------------------------------------------------ panel de administración
+const ago = t => { if (!t) return 'nunca'; const m = (Date.now() - new Date(t)) / 60000;
+  return m < 2 ? 'ahora' : m < 60 ? `hace ${Math.round(m)} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : new Date(t).toLocaleDateString('es-ES'); };
+async function adminPanel() {
+  if (!navigator.onLine) return alertSheet('Sin conexión', 'El panel de usuarios necesita internet.');
+  openSheet('Usuarios', '<p>Cargando…</p>', [{ label: 'Cerrar' }]);
+  let users;
+  try { users = await api('/rest/v1/profiles?select=*&order=created_at.asc'); }
+  catch (err) { return alertSheet('Usuarios', 'No se pudo cargar la lista: ' + err.message); }
+  const active = users.filter(u => u.approved).length;
+  openSheet('Usuarios', `<p>${users.length} usuarios · ${active} con acceso</p><div class="users">` + users.map((u, i) => `
+    <button class="user" data-i="${i}"><b>${esc(u.name || u.email)}</b><small>${esc(u.email)} · última conexión: ${ago(u.last_seen)}</small>
+    <span class="tag ${u.approved ? '' : 'off'}">${u.approved ? 'Con acceso' : 'Sin acceso'}</span>${u.role === 'admin' ? '<span class="tag adm">Administrador</span>' : ''}${u.id === session.user.id ? '<span class="tag">Tú</span>' : ''}</button>`).join('') + '</div>',
+  [{ label: 'Cerrar' }, { label: 'Nuevo usuario', cls: 'main', fn: newUserSheet }]);
+  $('sheetBody').querySelectorAll('.user').forEach(b => b.addEventListener('click', () => userSheet(users[+b.dataset.i])));
+}
+function newUserSheet() {
+  openSheet('Nuevo usuario', `
+    <label for="uName">Nombre</label><input id="uName" type="text" autocomplete="off">
+    <label for="uEmail">Correo (será su usuario)</label><input id="uEmail" type="text" inputmode="email" autocomplete="off" autocapitalize="off">
+    <label for="uPass">Contraseña inicial</label><input id="uPass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres">
+    <label class="check"><input id="uAdmin" type="checkbox"> Administrador (puede gestionar usuarios)</label>`, [
+    { label: 'Cancelar', fn: adminPanel },
+    { label: 'Crear', cls: 'main', keep: true, fn: async () => {
+      const email = $('uEmail').value.trim(), pw = $('uPass').value;
+      if (!/^\S+@\S+\.\S+$/.test(email)) return status('Escribe un correo válido', 3000);
+      if (pw.length < 6) return status('La contraseña debe tener al menos 6 caracteres', 3000);
+      try { await rpc('admin_create_user', { p_email: email, p_password: pw, p_name: $('uName').value.trim(), p_admin: $('uAdmin').checked });
+        status(`Usuario creado ✓ Dale su correo y contraseña`, 4000); adminPanel();
+      } catch (err) { status('No se pudo crear: ' + esc(err.message), 5000); }
+    } }
+  ]);
+}
+function userSheet(u) {
+  const me = u.id === session.user.id;
+  const act = (fn, ok) => async () => { try { await fn(); status(ok, 3000); adminPanel(); } catch (err) { status('Error: ' + esc(err.message), 5000); } };
+  const patch = body => api('/rest/v1/profiles?id=eq.' + u.id, { method: 'PATCH', body, prefer: 'return=minimal' });
+  listSheet(u.name || u.email, [
+    ...(me ? [] : [{ label: u.approved ? 'Quitar acceso' : 'Dar acceso', icon: u.approved ? '⛔' : '✅', fn: act(() => patch({ approved: !u.approved }), u.approved ? 'Acceso retirado' : 'Acceso concedido ✓') }]),
+    ...(me ? [] : [{ label: u.role === 'admin' ? 'Quitar administrador' : 'Hacer administrador', icon: '★', fn: act(() => patch({ role: u.role === 'admin' ? 'user' : 'admin' }), 'Rol cambiado ✓') }]),
+    { label: 'Cambiar nombre', icon: '✎', fn: () => openSheet('Cambiar nombre', `<label for="eName">Nombre</label><input id="eName" type="text" value="${esc(u.name || '')}">`, [
+      { label: 'Cancelar', fn: adminPanel }, { label: 'Guardar', cls: 'main', fn: act(() => patch({ name: $('eName').value.trim() }), 'Nombre guardado ✓') }]) },
+    { label: 'Poner contraseña nueva', icon: '🔑', fn: () => openSheet('Contraseña nueva', `<p>${esc(u.email)}</p><label for="ePass">Contraseña</label><input id="ePass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres">`, [
+      { label: 'Cancelar', fn: adminPanel }, { label: 'Guardar', cls: 'main', fn: act(() => rpc('admin_set_password', { uid: u.id, pw: $('ePass').value }), 'Contraseña cambiada ✓') }]) },
+    ...(me ? [] : [{ label: 'Borrar usuario', icon: '🗑', fn: () => confirmSheet(`¿Borrar a ${u.name || u.email}?`, 'Perderá el acceso y se borrará su cuenta. No se puede deshacer.', 'Borrar', act(() => rpc('admin_delete_user', { uid: u.id }), 'Usuario borrado')) }])
+  ], [{ label: 'Volver', fn: adminPanel }]);
+}
+
 // ------------------------------------------------------------------ menú
 $('bMenu').addEventListener('click', () => listSheet('Senda', [
   { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', fn: () => $('fileGpx').click() },
@@ -610,7 +753,9 @@ $('bMenu').addEventListener('click', () => listSheet('Senda', [
       : status('No tienes puntos marcados', 2500) },
   { label: 'Zonas guardadas y espacio', icon: '▤', fn: storageInfo },
   { label: 'Instalar en el móvil', icon: '▣', fn: installHelp },
-  { label: 'Ayuda y fuentes de los mapas', icon: '?', fn: () => alertSheet('Cómo usar Senda', HELP) }
+  { label: 'Ayuda y fuentes de los mapas', icon: '?', fn: () => alertSheet('Cómo usar Senda', HELP) },
+  ...(isAdmin() ? [{ label: 'Administrar usuarios', sub: 'Dar acceso, ver y crear usuarios', icon: '★', fn: adminPanel }] : []),
+  { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', fn: accountSheet }
 ]));
 function pointsList() {
   if (!points.length) return alertSheet('Mis puntos', 'Mantén pulsado el mapa para marcar un punto.');
@@ -658,6 +803,8 @@ FUENTES
 · Alojamiento, refugios y sitios: © colaboradores de OpenStreetMap (ODbL).`;
 
 // ------------------------------------------------------------------ arranque
+if (session) verifyAccess(); else showLogin();
+window.addEventListener('online', verifyAccess);
 loadPois(); loadRoutes();
 if (navigator.permissions) navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startWatch(); }).catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
