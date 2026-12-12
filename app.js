@@ -134,6 +134,7 @@ map.on('moveend', () => {
   const c = map.getCenter();
   store.set('view', { lat: c.lat, lon: c.lng, z: map.getZoom() });
   refreshPois();
+  checkUnsaved();
 });
 
 let baseKey = store.get('layer', 'topo');
@@ -146,6 +147,7 @@ function baseDef(key) {
 }
 function setBase(key) {
   baseKey = key; store.set('layer', key);
+  if (typeof drawZones === 'function') try { drawZones(); checkUnsaved(); } catch {}
   if (baseLayer) map.removeLayer(baseLayer);
   const d = baseDef(key);
   baseLayer = new OfflineLayer(d.url, { maxNativeZoom: d.max, maxZoom: 19, attribution: d.attr, crossOrigin: true }).addTo(map);
@@ -237,24 +239,116 @@ function tilesFor(bounds, z) {
   return out;
 }
 let downloading = false;
-$('bDownload').addEventListener('click', () => {
+function downloadDialogFor(b) {
   if (downloading) { status('Ya hay una descarga en marcha', 2500); return; }
-  const b = map.getBounds(), z = map.getZoom(), zMin = Math.max(6, z - 3), d = baseDef(baseKey);
+  const z = Math.min(map.getBoundsZoom(b), 17), zMin = Math.max(6, z - 3), d = baseDef(baseKey);
   const levels = [...new Set([15, 16, 17].map(l => Math.min(l, d.max)))].filter(l => l >= zMin);
-  if (!levels.length) { status('Aleja un poco el mapa para descargar', 3000); return; }
+  if (!levels.length) { status('Esa zona es demasiado grande: elige una más pequeña', 3500); return; }
   const count = zMax => { let n = 0; for (let zz = zMin; zz <= zMax; zz++) n += tilesFor(b, zz).length; return n; };
   const names = { 15: 'Normal', 16: 'Detallado', 17: 'Máximo detalle' };
   listSheet('Guardar esta zona sin conexión', levels.map(l => {
     const n = count(l);
     return {
-      label: `${names[l] || 'Zoom ' + l} · ${n.toLocaleString('es-ES')} teselas`,
-      sub: n > MAX_TILES ? 'Zona demasiado grande: acerca el mapa' : `Unos ${Math.max(1, Math.round(n * 22 / 1024))} MB · ${d.name}${store.get('trails', true) ? ' + rutas' : ''}${store.get('pois', true) ? ' + sitios' : ''}`,
+      label: `${names[l] || 'Zoom ' + l} · ${n.toLocaleString('es-ES')} teselas`, icon: '⤓', color: n > MAX_TILES ? '#9E9E9E' : '#1B3352',
+      sub: n > MAX_TILES ? 'Zona demasiado grande: elige una más pequeña' : `Unos ${Math.max(1, Math.round(n * 22 / 1024))} MB · ${d.name}${store.get('trails', true) ? ' + rutas' : ''}${store.get('pois', true) ? ' + sitios' : ''}`,
       fn: () => n > MAX_TILES
-        ? alertSheet('Zona demasiado grande', 'Acerca el mapa a la zona de la excursión o elige menos detalle. Los servicios públicos de mapas piden no hacer descargas masivas.')
+        ? alertSheet('Zona demasiado grande', 'Elige una zona más pequeña o menos detalle. Los servicios públicos de mapas piden no hacer descargas masivas.')
         : startDownload(b, zMin, l)
     };
-  }), [{ label: 'Cancelar' }]);
+  }), [{ label: 'Cancelar', fn: () => selRect && (map.removeLayer(selRect), selRect = null) }]);
+}
+
+// Elegir una zona en el mapa tocando dos esquinas
+let selecting = 0, selA = null, selRect = null, selMarker = null;
+function startSelecting() {
+  selecting = 1; selA = null;
+  if (selRect) { map.removeLayer(selRect); selRect = null; }
+  $('selUI').hidden = false; $('selTxt').textContent = 'Toca la primera esquina de la zona que quieres guardar';
+  document.querySelector('.panel').style.visibility = 'hidden';
+}
+function endSelecting() {
+  selecting = 0; $('selUI').hidden = true; document.querySelector('.panel').style.visibility = '';
+  if (selMarker) { map.removeLayer(selMarker); selMarker = null; }
+}
+map.on('click', e => {
+  if (!selecting) return;
+  if (selecting === 1) {
+    selA = e.latlng; selecting = 2;
+    selMarker = L.circleMarker(selA, { radius: 7, color: '#FF5A1F', weight: 3, fillOpacity: 1, fillColor: '#fff' }).addTo(map);
+    $('selTxt').textContent = 'Ahora toca la esquina contraria';
+  } else {
+    const b = L.latLngBounds(selA, e.latlng);
+    endSelecting();
+    selRect = L.rectangle(b, { color: '#FF5A1F', weight: 3, dashArray: '8 6', fillOpacity: 0.08 }).addTo(map);
+    map.fitBounds(b, { padding: [40, 40] });
+    downloadDialogFor(b);
+  }
 });
+$('selCancel').addEventListener('click', endSelecting);
+
+// Buscar un lugar (OpenStreetMap Nominatim) para ir y descargarlo sin estar allí
+function searchSheet() {
+  openSheet('Buscar un lugar', `<label for="qPlace">Pueblo, sierra, pico, refugio…</label>
+    <input id="qPlace" type="text" autocomplete="off" placeholder="Por ejemplo: Peñalara">`, [
+    { label: 'Cancelar' },
+    { label: 'Buscar', cls: 'main', keep: true, fn: async () => {
+      const q = $('qPlace').value.trim(); if (!q) return;
+      if (!navigator.onLine) return status('Para buscar necesitas conexión', 3000);
+      status('Buscando…');
+      try {
+        const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=es&countrycodes=es,ad,pt,fr&q=' + encodeURIComponent(q));
+        const list = await r.json(); hideStatus();
+        if (!list.length) return status('No he encontrado ese lugar', 3000);
+        listSheet('Resultados', list.map(x => ({ label: x.name || x.display_name.split(',')[0], sub: x.display_name.split(',').slice(1, 4).join(',').trim(),
+          icon: '⌖', color: '#1E5AA8', fn: () => {
+            const bb = x.boundingbox.map(Number);
+            if (bb[1] - bb[0] > 0.002) map.fitBounds([[bb[0], bb[2]], [bb[1], bb[3]]]); else map.setView([+x.lat, +x.lon], 14);
+            setFollow(false);
+            listSheet('¿Qué quieres hacer?', [
+              { label: 'Guardar lo que se ve en pantalla', icon: '⤓', color: '#1B3352', fn: () => downloadDialogFor(map.getBounds()) },
+              { label: 'Elegir una zona tocando dos esquinas', icon: '⬚', color: '#FF5A1F', fn: startSelecting }
+            ]);
+          } })));
+      } catch { status('No se pudo buscar. Inténtalo de nuevo', 3000); }
+    } }
+  ]);
+}
+
+$('bDownload').addEventListener('click', () => listSheet('Guardar mapas sin conexión', [
+  { label: 'Guardar lo que se ve en pantalla', sub: 'Mueve el mapa a cualquier sitio, no hace falta estar allí', icon: '⤓', color: '#1B3352', fn: () => downloadDialogFor(map.getBounds()) },
+  { label: 'Elegir una zona en el mapa', sub: 'Tocando dos esquinas', icon: '⬚', color: '#FF5A1F', fn: startSelecting },
+  { label: 'Buscar un lugar y guardarlo', sub: 'Pueblo, sierra, pico, refugio…', icon: '⌕', color: '#1E5AA8', fn: searchSheet },
+  { label: 'Marcar en el mapa lo que ya está guardado', sub: 'Recuadros verdes; aviso si estás fuera', icon: '▣', color: '#2F5D46',
+    toggle: store.get('showZones', true), fn: v => { store.set('showZones', v); drawZones(); checkUnsaved(); } }
+]));
+
+// ------------------------------------------------------------------ zonas guardadas en el mapa
+const zonesLayer = L.layerGroup().addTo(map);
+function addZone(b, z, auto) {
+  const zones = store.get('zones', []);
+  zones.push({ t: Date.now(), layer: baseDef(baseKey).name, key: baseKey, b, z, auto: !!auto });
+  const manual = zones.filter(x => !x.auto), autos = zones.filter(x => x.auto).slice(-300);
+  store.set('zones', manual.concat(autos));
+  drawZones(); checkUnsaved();
+}
+function zonesFor() { return store.get('zones', []).filter(z => !z.key || z.key === baseKey); }
+function drawZones() {
+  zonesLayer.clearLayers();
+  if (!store.get('showZones', true)) return;
+  for (const z of zonesFor()) {
+    L.rectangle([[z.b[0], z.b[1]], [z.b[2], z.b[3]]], z.auto
+      ? { color: '#2F5D46', weight: 1, opacity: 0.5, dashArray: '3 5', fill: false, interactive: false }
+      : { color: '#2F5D46', weight: 2.5, opacity: 0.85, dashArray: '10 6', fillOpacity: 0.04, interactive: false }).addTo(zonesLayer);
+  }
+}
+function checkUnsaved() {
+  const el = $('unsaved');
+  if (!store.get('showZones', true) || map.getZoom() < 11) { el.hidden = true; return; }
+  const c = map.getCenter();
+  const inside = zonesFor().some(z => c.lat >= z.b[0] && c.lat <= z.b[2] && c.lng >= z.b[1] && c.lng <= z.b[3]);
+  el.hidden = inside;
+}
+$('unsaved').addEventListener('click', () => $('bDownload').click());
 
 async function downloadTiles(urlFn, bounds, zMin, zMax, label) {
   const list = [];
@@ -295,9 +389,8 @@ async function startDownload(bounds, zMin, zMax) {
         poiMsg = ` · ${list.length} sitios de interés`;
       } catch { poiMsg = ' · no se pudieron bajar los sitios (reinténtalo con mejor cobertura)'; }
     }
-    const zones = store.get('zones', []);
-    zones.push({ t: Date.now(), layer: baseDef(baseKey).name, b: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], z: [zMin, zMax] });
-    store.set('zones', zones);
+    addZone([bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], [zMin, zMax], false);
+    if (selRect) { map.removeLayer(selRect); selRect = null; }
     status(`Zona guardada para usar sin conexión ✓${poiMsg}${failed ? ` · ${failed} teselas fallaron` : ''}`, 7000);
   } catch (e) {
     status('No se pudo terminar la descarga: ' + esc(e.message || e), 7000);
@@ -689,6 +782,9 @@ async function cacheAround(lat, lon) {
     }
   };
   await Promise.all([worker(), worker(), worker()]);
+  // Recuadro de lo guardado automáticamente (zona del anillo central)
+  const n = 2 ** z, t2lon = x => x / n * 360 - 180, t2lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+  addZone([t2lat(cy + 4), t2lon(cx - 3), t2lat(cy - 3), t2lon(cx + 4)], [z, z], true);
 }
 
 // ------------------------------------------------------------------ posición y grabación
@@ -1235,19 +1331,19 @@ async function storageInfo() {
   let used = '';
   try { const e = await navigator.storage.estimate(); used = `Ocupado: ${nf1.format((e.usage || 0) / 1048576)} MB de ${nf1.format((e.quota || 0) / 1048576)} MB disponibles.\n`; } catch {}
   let persisted = false; try { persisted = await navigator.storage.persisted(); } catch {}
-  const zones = store.get('zones', []);
+  const zones = store.get('zones', []).filter(z => !z.auto);
   const txt = used + (persisted ? 'El navegador conservará los mapas guardados.\n' : 'El navegador podría borrar los mapas si se queda sin espacio.\n') +
     `\nZonas guardadas: ${zones.length}\n` + zones.slice(-8).reverse().map(z => `· ${new Date(z.t).toLocaleDateString('es-ES')} · ${z.layer} · zoom ${z.z[0]}–${z.z[1]}`).join('\n');
   openSheet('Zonas guardadas', `<p>${esc(txt)}</p>`, [
     { label: 'Borrar mapas guardados', cls: 'danger', fn: () => confirmSheet('¿Borrar todos los mapas guardados?', 'Se quitan las teselas descargadas y los sitios de interés. Tus rutas, recorridos y puntos se mantienen.', 'Borrar', async () => {
       await caches.delete(TILES); for (const k of await kv.keys('pois/')) await kv.del(k);
-      store.set('zones', []); allPois = []; refreshPois(); baseLayer.redraw(); status('Mapas guardados borrados', 3000);
+      store.set('zones', []); allPois = []; refreshPois(); baseLayer.redraw(); drawZones(); checkUnsaved(); status('Mapas guardados borrados', 3000);
     }) },
     { label: autoCache ? 'Dejar de guardar automáticamente' : 'Guardar el mapa automáticamente', fn: () => {
       autoCache = !autoCache; store.set('autoCache', autoCache);
       status(autoCache ? 'Senda guardará el mapa que veas y el de alrededor de tu posición' : 'Guardado automático desactivado', 4000);
     } },
-    { label: 'Ver zonas en el mapa', fn: () => zones.forEach(z => L.rectangle([[z.b[0], z.b[1]], [z.b[2], z.b[3]]], { color: '#2F5D46', weight: 2, fillOpacity: 0.06, interactive: false }).addTo(map)) },
+    { label: 'Ver zonas en el mapa', fn: () => { store.set('showZones', true); drawZones(); checkUnsaved(); } },
     { label: 'Cerrar', cls: 'main' }
   ]);
 }
@@ -1279,6 +1375,7 @@ FUENTES
 if (session) verifyAccess(); else showLogin();
 window.addEventListener('online', verifyAccess);
 loadPois(); loadRoutes();
+drawZones(); checkUnsaved();
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
 if (navigator.permissions) navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startWatch(); }).catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

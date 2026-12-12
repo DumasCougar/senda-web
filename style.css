@@ -134,3 +134,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   background:var(--cream);border:2px solid #FF5A1F;border-radius:20px;padding:12px 14px;box-shadow:0 3px 14px #0003}
 .placebar span{font-size:14px;color:var(--ink)}
 .placebar .actions{margin-top:8px}
+
+.unsaved{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + var(--sb));z-index:520;border:0;border-radius:18px;
+  background:#FFF3E0;color:#8A3A00;border:1.5px solid #FF5A1F;font-size:13px;font-weight:600;padding:8px 14px;box-shadow:0 2px 8px #0003;max-width:calc(100% - 150px)}
+.unsaved[hidden]{display:none}
