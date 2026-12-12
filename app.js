@@ -515,6 +515,7 @@ function onPos(p) {
   if (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 0.8) gpsCourse = c.heading;
   if (rec.on) addPoint(c, p.timestamp);
   if (nav.on) navUpdate();
+  reportLocation(c);
 }
 function addPoint(c, t) {
   if (c.accuracy > 35) return;
@@ -664,7 +665,7 @@ $('loginForm').addEventListener('submit', async e => {
     saveSession(await authFetch('/auth/v1/token?grant_type=password', { email: $('lEmail').value.trim(), password: $('lPass').value }));
     const p = await loadProfile();
     if (!p || !p.approved) { logout('Tu cuenta no tiene acceso. Pídeselo al administrador.'); }
-    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); setTimeout(locationNotice, 2600); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
       : /invalid/i.test(err.message) ? 'Correo o contraseña incorrectos.' : err.message;
@@ -679,6 +680,8 @@ async function verifyAccess() {
     const p = await loadProfile();
     if (!p || !p.approved) return logout('Tu acceso a Senda se ha retirado. Habla con el administrador.');
     rpc('touch').catch(() => {});
+    rpc('my_location_sharing').then(v => store.set('shareLoc', v !== false)).catch(() => {});
+    setTimeout(locationNotice, 1500);
   } catch (err) {
     if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
   }
@@ -686,7 +689,9 @@ async function verifyAccess() {
 const isAdmin = () => !!(profile && profile.approved && profile.role === 'admin');
 
 function accountSheet() {
+  const sharing = store.get('shareLoc', true);
   openSheet('Mi cuenta', `<p>${esc(session?.user?.email || '')}${isAdmin() ? '\nAdministrador' : ''}</p>
+    <label class="check"><input id="shareChk" type="checkbox" ${sharing ? 'checked' : ''}> Compartir mi ubicación con el administrador</label>
     <label for="nPass">Nueva contraseña</label><input id="nPass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres">`, [
     { label: 'Cerrar sesión', cls: 'danger', fn: () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout()) },
     { label: 'Cerrar' },
@@ -953,6 +958,67 @@ function goToList() {
     sub: me ? 'a ' + fmtDist(haversine(me, it.p)) : '', fn: () => goTo(it.p, it.label, it.home) })));
 }
 
+
+// ------------------------------------------------------------------ ubicación compartida con el administrador
+let lastReport = 0;
+function reportLocation(c) {
+  if (!session || !navigator.onLine || !store.get('shareLoc', true) || Date.now() - lastReport < 60000) return;
+  lastReport = Date.now();
+  rpc('report_location', { p_lat: c.latitude, p_lon: c.longitude, p_acc: Math.round(c.accuracy || 0) }).catch(() => { lastReport = 0; });
+}
+function locationNotice() {
+  if (store.get('locNotice', false)) return;
+  store.set('locNotice', true);
+  alertSheet('Tu ubicación', 'Mientras usas Senda, tu última posición se comparte con el administrador para que el grupo esté localizado en el monte. Puedes desactivarlo cuando quieras en ☰ → Mi cuenta.');
+}
+async function setSharing(on) {
+  store.set('shareLoc', on);
+  try { await rpc('set_location_sharing', { p_on: on }); status(on ? 'Compartes tu ubicación con el administrador' : 'Ya no compartes tu ubicación', 3500); }
+  catch (err) { status('No se pudo guardar: ' + esc(err.message), 4000); }
+}
+
+const peopleLayer = L.layerGroup().addTo(map);
+let peopleTimer = 0, peopleOn = false;
+async function showPeople(fit) {
+  if (!navigator.onLine) return status('Sin conexión: no se pueden ver los usuarios', 3500);
+  let rows;
+  try { rows = await rpc('admin_locations'); } catch (err) { return status('No se pudo cargar: ' + esc(err.message), 4000); }
+  peopleLayer.clearLayers();
+  const pts = [];
+  for (const u of rows) {
+    if (u.lat == null || u.user_id === session.user.id) continue;
+    const old = Date.now() - new Date(u.updated_at) > 30 * 60000;
+    const label = (u.name || u.email.split('@')[0]).split(' ')[0];
+    L.marker([u.lat, u.lon], { icon: L.divIcon({ className: '', iconSize: null, iconAnchor: [17, 17],
+      html: `<div class="who${old ? ' old' : ''}">${esc(label)}</div>` }), zIndexOffset: 900 })
+      .on('click', () => personSheet(u)).addTo(peopleLayer);
+    pts.push([u.lat, u.lon]);
+  }
+  peopleOn = true;
+  clearInterval(peopleTimer); peopleTimer = setInterval(() => showPeople(false), 60000);
+  if (fit && pts.length) map.fitBounds(pts.concat(me ? [me] : []), { padding: [70, 70], maxZoom: 15 });
+  if (fit) status(pts.length ? `${pts.length} usuarios en el mapa · se actualiza cada minuto` : 'Ningún usuario ha compartido su posición todavía', 4000);
+  return rows;
+}
+document.addEventListener('change', e => { if (e.target.id === 'shareChk') setSharing(e.target.checked); });
+function hidePeople() { peopleOn = false; clearInterval(peopleTimer); peopleLayer.clearLayers(); }
+function personSheet(u) {
+  const d = me && u.lat != null ? ' · a ' + fmtDist(haversine(me, [u.lat, u.lon])) : '';
+  openSheet(u.name || u.email, `<p>${esc(u.email)}\nÚltima posición: ${ago(u.updated_at)}${d}\nPrecisión: ±${Math.round(u.accuracy || 0)} m\n${coords(u.lat, u.lon)}</p>`, [
+    { label: 'Cerrar' },
+    { label: 'Ir hasta él', cls: 'main', fn: () => goTo([u.lat, u.lon], u.name || u.email) }
+  ]);
+}
+async function peopleList() {
+  const rows = await showPeople(true); if (!rows) return;
+  const others = rows.filter(u => u.user_id !== session.user.id);
+  listSheet('¿Dónde está cada usuario?', others.map(u => ({
+    label: u.name || u.email, icon: u.lat == null ? '○' : '●',
+    sub: !u.sharing ? 'Ha desactivado compartir su ubicación' : u.lat == null ? 'Sin posición todavía' : 'Última posición ' + ago(u.updated_at) + (me ? ' · a ' + fmtDist(haversine(me, [u.lat, u.lon])) : ''),
+    fn: () => { if (u.lat != null) { map.setView([u.lat, u.lon], Math.max(map.getZoom(), 14)); personSheet(u); } }
+  })), [{ label: 'Quitar del mapa', fn: hidePeople }, { label: 'Cerrar', cls: 'main' }]);
+}
+
 // ------------------------------------------------------------------ menú
 $('bMenu').addEventListener('click', () => listSheet('Senda', [
   { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', fn: () => $('fileGpx').click() },
@@ -966,7 +1032,8 @@ $('bMenu').addEventListener('click', () => listSheet('Senda', [
   { label: 'Instalar en el móvil', icon: '▣', fn: installHelp },
   { label: 'Ayuda y fuentes de los mapas', icon: '?', fn: () => alertSheet('Cómo usar Senda', HELP) },
   ...(isAdmin() ? [{ label: 'Añadir usuario', sub: 'Darle acceso a alguien nuevo', icon: '＋', fn: () => navigator.onLine ? newUserSheet() : alertSheet('Sin conexión', 'Para añadir usuarios necesitas internet.') },
-    { label: 'Usuarios', sub: 'Ver todos, suspender o eliminar', icon: '★', fn: adminPanel }] : []),
+    { label: 'Usuarios', sub: 'Ver todos, suspender o eliminar', icon: '★', fn: adminPanel },
+    { label: '¿Dónde está cada usuario?', sub: peopleOn ? 'Mostrando en el mapa' : 'Verlos en el mapa', icon: '◉', fn: peopleList }] : []),
   { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', fn: accountSheet }
 ]));
 function pointsList() {

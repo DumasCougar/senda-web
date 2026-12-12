@@ -90,9 +90,10 @@ button{font:inherit;color:inherit;cursor:pointer}
   display:flex;gap:12px;align-items:center;background:var(--cream);border:2px solid var(--forest);border-radius:20px;padding:10px 12px;box-shadow:0 3px 14px #0003}
 .navcard[hidden]{display:none}
 .navcard.off{border-color:#c0392b;background:#fdeceb}
-.arrow-wrap{width:64px;height:64px;flex:none;border-radius:50%;background:var(--forest);display:grid;place-items:center}
-.navcard.off .arrow-wrap{background:#c0392b}
-#navArrow{width:46px;height:46px;fill:#fff;transition:transform .35s ease-out}
+.arrow-wrap{width:68px;height:68px;flex:none;border-radius:50%;background:#fff;border:3px solid var(--ink);display:grid;place-items:center}
+.navcard.off .arrow-wrap{background:#c0392b;border-color:#c0392b}
+.navcard.off #navArrow{fill:#fff;stroke:#fff}
+#navArrow{width:50px;height:50px;fill:#FF5A1F;stroke:#2b2a26;stroke-width:5;stroke-linejoin:round;transition:transform .35s ease-out}
 .navtxt{flex:1;display:grid;min-width:0}
 .navtxt b{font-size:24px;line-height:1.1}
 .navtxt span{font-size:13px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -100,3 +101,6 @@ button{font:inherit;color:inherit;cursor:pointer}
 #navStop{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;flex:none}
 #status{top:calc(110px + var(--st))}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+.who{display:grid;place-items:center;min-width:34px;height:34px;padding:0 8px;border-radius:17px;background:#1E6FD9;color:#fff;border:2.5px solid #fff;font:700 13px/1 system-ui,sans-serif;box-shadow:0 1px 5px #0006;white-space:nowrap}
+.who.old{background:#7d8794}
