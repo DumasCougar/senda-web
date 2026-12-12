@@ -72,3 +72,11 @@ end; $$;
 revoke execute on function public.admin_set_password(uuid, text) from anon;
 revoke execute on function public.admin_delete_user(uuid) from anon;
 revoke execute on function public.touch() from anon;
+
+-- Permisos para la API (el proyecto no da acceso automático a tablas nuevas)
+grant usage on schema public to anon, authenticated;
+grant select, update on public.profiles to authenticated;
+grant execute on function public.is_admin() to authenticated;
+grant execute on function public.touch() to authenticated;
+grant execute on function public.admin_set_password(uuid, text) to authenticated;
+grant execute on function public.admin_delete_user(uuid) to authenticated;
