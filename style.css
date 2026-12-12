@@ -60,7 +60,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .pin{width:30px;height:30px;border-radius:50%;border:2.5px solid #fff;display:grid;place-items:center;color:#fff;
   font:700 14px/1 system-ui,sans-serif;box-shadow:0 1px 4px #0005}
 .pin.big{width:34px;height:34px;font-size:16px}
-.me{width:18px;height:18px;border-radius:50%;background:#1e6fd9;border:3px solid #fff;box-shadow:0 0 0 6px #1e6fd933}
+.me{width:20px;height:20px;border-radius:50%;background:#FF5A1F;border:3px solid #fff;box-shadow:0 0 0 6px #FF5A1F44,0 1px 4px #0006}
 
 .leaflet-control-attribution{font-size:9px;background:#f7f2e6cc!important}
 .leaflet-control-scale{margin-bottom:calc(86px + var(--sb))!important}

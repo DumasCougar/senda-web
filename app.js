@@ -573,7 +573,7 @@ function onPos(p) {
   const c = p.coords;
   me = [c.latitude, c.longitude];
   if (!meMarker) {
-    accCircle = L.circle(me, { radius: c.accuracy, color: '#1e6fd9', weight: 1, fillOpacity: 0.08, interactive: false }).addTo(map);
+    accCircle = L.circle(me, { radius: c.accuracy, color: '#FF5A1F', weight: 1, fillOpacity: 0.08, interactive: false }).addTo(map);
     meMarker = L.marker(me, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
   } else { meMarker.setLatLng(me); accCircle.setLatLng(me).setRadius(c.accuracy); }
   if (follow) map.panTo(me, { animate: true });
