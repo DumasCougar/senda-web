@@ -319,6 +319,11 @@ const POI_STYLE = {
   PASO: { c: '#E65100', g: '!', l: 'Vados y barreras en pistas (4x4)', on: true },
   SOS: { c: '#D32F2F', g: '✚', l: 'Emergencias y salud', on: true },
   GAS: { c: '#455A64', g: '⛽', l: 'Gasolineras', on: true },
+  COCHE: { c: '#37474F', g: '🔧', l: 'Talleres y recarga eléctrica', on: true },
+  BANO: { c: '#0277BD', g: '🏊', l: 'Zonas de baño y playas fluviales', on: true },
+  MUSEO: { c: '#6A1B9A', g: 'M', l: 'Museos y centros de interpretación', on: true },
+  TIENDA: { c: '#558B2F', g: '🛒', l: 'Tiendas y supermercados', on: false },
+  CAJERO: { c: '#00695C', g: '€', l: 'Cajeros y bancos', on: false },
   COMER: { c: '#AD1457', g: '🍴', l: 'Dónde comer y beber', on: false },
   PARK: { c: '#3B6E4F', g: 'P', l: 'Aparcamientos', on: false },
   INFO: { c: '#1565C0', g: 'i', l: 'Información turística', on: false },
@@ -363,8 +368,13 @@ function categorize(t) {
   if (n === 'tree' && (t.denotation === 'natural_monument' || t.name)) return ['NAT', 'Árbol singular'];
   // Patrimonio
   const hist = { castle: 'Castillo', fort: 'Fortaleza', monument: 'Monumento', ruins: 'Ruinas', archaeological_site: 'Yacimiento arqueológico',
-    monastery: 'Monasterio', tower: 'Torre', aqueduct: 'Acueducto', wayside_shrine: 'Humilladero / ermita', bridge: 'Puente histórico', dolmen: 'Dolmen' };
+    monastery: 'Monasterio', tower: 'Torre', aqueduct: 'Acueducto', wayside_shrine: 'Humilladero / ermita', bridge: 'Puente histórico', dolmen: 'Dolmen',
+    city_gate: 'Puerta de muralla', citywalls: 'Muralla', palace: 'Palacio', manor: 'Casa solariega', milestone: 'Miliario', wayside_cross: 'Cruz de término',
+    church: 'Iglesia histórica', memorial: 'Memorial', mine: 'Mina histórica', building: 'Edificio histórico' };
   if (hist[h]) return ['EMBL', hist[h]];
+  const mmEmbl = { windmill: 'Molino de viento', watermill: 'Molino de agua', lighthouse: 'Faro' };
+  if (mmEmbl[mm]) return ['EMBL', mmEmbl[mm]];
+  if (t.heritage) return ['EMBL', 'Bien de interés cultural'];
   if (a === 'place_of_worship' && (t.building === 'chapel' || /ermita|santuario/i.test(t.name || ''))) return ['EMBL', 'Ermita / santuario'];
   if (tu === 'attraction') return ['EMBL', 'Lugar de interés'];
   // Montaña
@@ -378,6 +388,17 @@ function categorize(t) {
   if (t.barrier) return ['PASO', { gate: 'Puerta / cancela', lift_gate: 'Barrera', chain: 'Cadena', block: 'Bloque', bollard: 'Bolardo' }[t.barrier] || 'Barrera'];
   // Servicios
   if (a === 'fuel') return ['GAS', 'Gasolinera'];
+  if (a === 'charging_station') return ['COCHE', 'Punto de recarga eléctrica'];
+  if (t.shop === 'car_repair') return ['COCHE', 'Taller mecánico'];
+  if (t.shop === 'tyres') return ['COCHE', 'Neumáticos'];
+  if (t.leisure === 'swimming_area') return ['BANO', 'Zona de baño'];
+  if (n === 'beach') return ['BANO', 'Playa'];
+  if (tu === 'museum') return ['MUSEO', /interpreta/i.test(t.name || '') ? 'Centro de interpretación' : 'Museo'];
+  if (t.shop === 'supermarket') return ['TIENDA', 'Supermercado'];
+  if (t.shop === 'convenience') return ['TIENDA', 'Tienda de alimentación'];
+  if (t.shop === 'bakery') return ['TIENDA', 'Panadería'];
+  if (a === 'atm') return ['CAJERO', 'Cajero'];
+  if (a === 'bank') return ['CAJERO', 'Banco'];
   if (a === 'restaurant') return ['COMER', 'Restaurante'];
   if (a === 'bar' || a === 'pub') return ['COMER', 'Bar'];
   if (a === 'cafe') return ['COMER', 'Cafetería'];
@@ -396,7 +417,10 @@ function remapOld(p) {
 async function fetchPois(b) {
   const bb = `${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`;
   const q = `[out:json][timeout:180];(` +
-    `nwr["tourism"~"^(hotel|hostel|guest_house|motel|apartment|chalet|camp_site|caravan_site|alpine_hut|wilderness_hut|viewpoint|attraction|picnic_site)$"](${bb});` +
+    `nwr["tourism"~"^(hotel|hostel|guest_house|motel|apartment|chalet|camp_site|caravan_site|alpine_hut|wilderness_hut|viewpoint|attraction|picnic_site|museum)$"](${bb});` +
+    `nwr["amenity"~"^(charging_station|atm|bank)$"](${bb});nwr["shop"~"^(car_repair|tyres|supermarket|convenience|bakery)$"](${bb});` +
+    `nwr["leisure"="swimming_area"](${bb});nwr["natural"="beach"]["name"](${bb});` +
+    `nwr["man_made"~"^(windmill|watermill|lighthouse)$"](${bb});nwr["heritage"]["name"](${bb});` +
     `nwr["tourism"="information"]["information"~"^(office|visitor_centre)$"](${bb});` +
     `nwr["amenity"="shelter"]["shelter_type"!="public_transport"](${bb});` +
     `nwr["amenity"~"^(drinking_water|water_point|watering_place|bbq|fuel|hospital|clinic|doctors|pharmacy|restaurant|bar|pub|cafe|parking|toilets)$"](${bb});` +
@@ -406,7 +430,7 @@ async function fetchPois(b) {
     `node["natural"="tree"]["denotation"="natural_monument"](${bb});` +
     `nwr["man_made"~"^(water_well|water_tap|drinking_fountain)$"](${bb});` +
     `nwr["waterway"="waterfall"](${bb});nwr["leisure"~"^(picnic_site|firepit)$"](${bb});` +
-    `nwr["historic"~"^(castle|monument|ruins|archaeological_site|monastery|tower|aqueduct|fort|wayside_shrine|bridge|dolmen)$"]["name"](${bb});` +
+    `nwr["historic"~"^(castle|monument|ruins|archaeological_site|monastery|tower|aqueduct|fort|wayside_shrine|bridge|dolmen|city_gate|citywalls|palace|manor|milestone|wayside_cross|church|memorial|mine|building)$"]["name"](${bb});` +
     `nwr["amenity"="place_of_worship"]["building"="chapel"](${bb});` +
     `nwr["emergency"~"^(phone|defibrillator|mountain_rescue)$"](${bb});` +
     `way["highway"="track"]["ford"](${bb});node["ford"](${bb});` +
@@ -420,9 +444,31 @@ async function fetchPois(b) {
     const t = e.tags || {}, cat = categorize(t);
     const lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
     if (!cat || lat == null) continue;
-    const extra = [t.ele && t.ele + ' m', t.opening_hours && 'Horario: ' + t.opening_hours, t.seasonal && t.seasonal !== 'no' && 'Puede secarse según la temporada',
-      t.phone && 'Tel. ' + t.phone, t.website, t.description].filter(Boolean).join('\n');
-    out.push({ id: e.type + e.id, lat, lon, n: t.name || cat[1], c: cat[0], t: cat[1], x: extra });
+    const yes = v => v === 'yes';
+    const fuels = [['diesel', 'Diésel'], ['octane_95', 'Gasolina 95'], ['octane_98', 'Gasolina 98'], ['lpg', 'GLP'], ['adblue', 'AdBlue'], ['HGV_diesel', 'Gasóleo camión']]
+      .filter(([k]) => yes(t['fuel:' + k])).map(([, l]) => l).join(', ');
+    const extra = [
+      t.stars && 'Categoría: ' + '★'.repeat(Math.min(5, parseInt(t.stars) || 0)) + (/s$/i.test(t.stars) ? ' superior' : ''),
+      t.ele && 'Altitud: ' + t.ele + ' m',
+      t.capacity && 'Plazas: ' + t.capacity, t.beds && 'Camas: ' + t.beds, t.rooms && 'Habitaciones: ' + t.rooms,
+      t.fee && (yes(t.fee) ? 'De pago' : t.fee === 'no' ? 'Gratis' : 'Precio: ' + t.fee),
+      t.reservation && (t.reservation === 'required' ? 'Reserva obligatoria' : t.reservation === 'recommended' ? 'Reserva recomendada' : ''),
+      t.fireplace && (yes(t.fireplace) ? 'Tiene chimenea' : ''), t['drinking_water'] && t.tourism && yes(t.drinking_water) ? 'Tiene agua potable' : '',
+      t.brand || t.operator ? (t.brand || t.operator) : '', fuels && 'Combustibles: ' + fuels,
+      t.opening_hours && 'Horario: ' + (t.opening_hours === '24/7' ? 'abierto 24 horas' : t.opening_hours),
+      t.seasonal && t.seasonal !== 'no' && 'Puede cerrar o secarse según la temporada',
+      t.wheelchair && (yes(t.wheelchair) ? 'Accesible en silla de ruedas' : ''),
+      t.internet_access && t.internet_access !== 'no' && 'Wifi / internet',
+      t.cuisine && 'Cocina: ' + t.cuisine.replace(/_/g, ' ').replace(/;/g, ', '),
+      t.heritage && 'Protegido como patrimonio', t.start_date && 'Fecha: ' + t.start_date,
+      (t.phone || t['contact:phone']) && 'Tel. ' + (t.phone || t['contact:phone']),
+      (t.email || t['contact:email']) && (t.email || t['contact:email']),
+      t.website || t['contact:website'] || '',
+      t.wikipedia && 'Wikipedia: https://es.wikipedia.org/wiki/' + encodeURIComponent((t.wikipedia.split(':')[1] || t.wikipedia).replace(/ /g, '_')),
+      t.description
+    ].filter(Boolean).join('\n');
+    const stars = parseInt(t.stars) > 0 ? ' ' + '★'.repeat(Math.min(5, parseInt(t.stars))) : '';
+    out.push({ id: e.type + e.id, lat, lon, n: t.name || cat[1], c: cat[0], t: cat[1] + stars, x: extra });
   }
   return out;
 }
@@ -454,7 +500,10 @@ function refreshPois() {
 function poiDialog(p) {
   const warn = p.c === 'AGUA_N' ? '<p><b>Agua sin tratar o sin garantía sanitaria.</b> Hiérvela o fíltrala antes de beber.</p>'
     : p.c === 'AGUA_P' ? '<p>Marcada como potable en OpenStreetMap. Fíjate en el cartel: puede cambiar o secarse en verano.</p>' : '';
-  openSheet(p.n, `<p>${esc(p.t)}</p>${warn}${p.x ? `<p>${esc(p.x)}</p>` : ''}<p><small>${coords(p.lat, p.lon)}</small></p>`, [
+  const linkify = txt => esc(txt)
+    .replace(/(https?:\/\/[^\s<]+)/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40)}</a>`)
+    .replace(/Tel\. ([+\d][\d ]{6,})/g, (m, n) => `Tel. <a href="tel:${n.replace(/ /g, '')}">${n}</a>`);
+  openSheet(p.n, `<p>${esc(p.t)}</p>${warn}${p.x ? `<p>${linkify(p.x)}</p>` : ''}<p><small>${coords(p.lat, p.lon)}</small></p>`, [
     { label: 'Ir aquí', fn: () => goTo([p.lat, p.lon], p.n) },
     { label: 'Guardar como punto', fn: () => { points.push({ id: uid(), lat: p.lat, lon: p.lon, title: p.n, note: p.t, cat: 6, time: Date.now() }); savePoints(); } },
     { label: 'Cerrar', cls: 'main' }
