@@ -179,10 +179,18 @@ sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
 function listSheet(title, items, extraActions = [{ label: 'Cerrar' }]) {
   openSheet(title, '<div class="list">' + items.map((it, i) =>
-    `<button data-i="${i}" class="${it.sel ? 'sel' : ''}">${it.icon ? `<span>${it.icon}</span>` : ''}<span>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`
+    `<button data-i="${i}" class="${it.sel ? 'sel' : ''}${it.toggle !== undefined ? ' tg' : ''}"${it.toggle !== undefined ? ` role="switch" aria-checked="${!!it.toggle}"` : ''}>` +
+    `${it.icon ? `<span class="ic" style="background:${it.color || '#2F5D46'}">${it.icon}</span>` : ''}` +
+    `<span class="tx">${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>` +
+    `${it.toggle !== undefined ? `<span class="sw${it.toggle ? ' on' : ''}"></span>` : it.keep ? '' : '<span class="chev">›</span>'}</button>`
   ).join('') + '</div>', extraActions);
   $('sheetBody').querySelectorAll('.list button').forEach(b => b.addEventListener('click', () => {
-    const it = items[+b.dataset.i]; if (!it.keep) closeSheet(); it.fn && it.fn();
+    const it = items[+b.dataset.i];
+    if (it.toggle !== undefined) {   // interruptor: cambia sin cerrar el menú
+      it.toggle = !it.toggle; b.setAttribute('aria-checked', it.toggle); b.querySelector('.sw').classList.toggle('on', it.toggle);
+      it.fn && it.fn(it.toggle); return;
+    }
+    if (!it.keep) closeSheet(); it.fn && it.fn();
   }));
 }
 const alertSheet = (title, msg) => openSheet(title, `<p>${esc(msg)}</p>`, [{ label: 'Vale', cls: 'main' }]);
@@ -201,17 +209,18 @@ $('bLayers').addEventListener('click', () => {
   listSheet('Mapa', [
     ...Object.entries(BASES).map(([k, b]) => ({
       label: b.name, sub: k === 'militar' ? (MIL_SHEETS.find(m => m.id === milSheet) || MIL_SHEETS[0]).name : b.sub,
-      icon: k === baseKey ? '●' : '○', sel: k === baseKey, fn: () => setBase(k)
+      icon: { topo: '▲', base: '⌗', orto: '◩', militar: '✪' }[k], color: { topo: '#6B4B3A', base: '#2F5D46', orto: '#1E5AA8', militar: '#4E5B31' }[k],
+      sel: k === baseKey, fn: () => setBase(k)
     })),
-    { label: 'Rutas señalizadas GR / PR / SL', icon: trails ? '☑' : '☐', fn: () => setTrails(!trails) },
-    { label: 'Alojamiento, refugios y sitios emblemáticos', icon: pois ? '☑' : '☐', fn: () => { store.set('pois', !pois); refreshPois(); } },
-    { label: 'Elegir hoja del mapa militar…', icon: '⚙', fn: chooseMilitary }
+    { label: 'Rutas señalizadas GR / PR / SL', icon: '〰', color: '#C8643B', toggle: trails, fn: v => setTrails(v) },
+    { label: 'Sitios en el mapa…', sub: 'Agua, refugios, alojamiento, emergencias…', icon: '★', color: '#B07A10', fn: sitesSheet },
+    { label: 'Elegir hoja del mapa militar…', icon: '⚙', color: '#4E5B31', fn: chooseMilitary }
   ]);
 });
 function chooseMilitary() {
   listSheet('Mapa militar', MIL_SHEETS.map(m => ({
     label: m.name, sub: m.id === 'mejor' ? 'Junta las series 1:50.000 y rellena con la 1:100.000' : '',
-    icon: m.id === milSheet ? '●' : '○', sel: m.id === milSheet,
+    icon: '✪', color: '#4E5B31', sel: m.id === milSheet,
     fn: () => { milSheet = m.id; store.set('milSheet', m.id); setBase('militar'); }
   })));
 }
@@ -298,37 +307,110 @@ async function startDownload(bounds, zMin, zMax) {
 
 // ------------------------------------------------------------------ sitios de interés (OpenStreetMap)
 const POI_STYLE = {
-  REFUGIO: { c: '#C8643B', g: '⌂', l: 'Refugio' }, ALOJ: { c: '#7A4E9E', g: 'H', l: 'Alojamiento' },
-  EMBL: { c: '#B07A10', g: '★', l: 'Sitio emblemático' }, CIMA: { c: '#6B4B3A', g: '▲', l: 'Cima' },
-  AGUA: { c: '#2479C9', g: '≈', l: 'Agua' }, WPT: { c: '#1E5AA8', g: '⚑', l: 'Punto de la ruta' }
+  AGUA_P: { c: '#1E88E5', g: '💧', l: 'Agua potable', on: true },
+  AGUA_N: { c: '#00897B', g: '≈', l: 'Fuentes y manantiales sin tratar', on: true },
+  REFUGIO: { c: '#C8643B', g: '⌂', l: 'Refugios', on: true },
+  ALOJ: { c: '#7A4E9E', g: 'H', l: 'Alojamiento', on: true },
+  CAMP: { c: '#5B7F2A', g: '⛺', l: 'Camping y autocaravanas', on: true },
+  EMBL: { c: '#B07A10', g: '★', l: 'Patrimonio y sitios emblemáticos', on: true },
+  NAT: { c: '#2E7D32', g: '◉', l: 'Miradores, cascadas y cuevas', on: true },
+  CIMA: { c: '#6B4B3A', g: '▲', l: 'Cimas y collados', on: true },
+  PICNIC: { c: '#8D6E63', g: '♣', l: 'Áreas recreativas y barbacoas', on: true },
+  PASO: { c: '#E65100', g: '!', l: 'Vados y barreras en pistas (4x4)', on: true },
+  SOS: { c: '#D32F2F', g: '✚', l: 'Emergencias y salud', on: true },
+  GAS: { c: '#455A64', g: '⛽', l: 'Gasolineras', on: true },
+  COMER: { c: '#AD1457', g: '🍴', l: 'Dónde comer y beber', on: false },
+  PARK: { c: '#3B6E4F', g: 'P', l: 'Aparcamientos', on: false },
+  INFO: { c: '#1565C0', g: 'i', l: 'Información turística', on: false },
+  ASEO: { c: '#607D8B', g: 'WC', l: 'Aseos', on: false },
+  WPT: { c: '#1E5AA8', g: '⚑', l: 'Punto de la ruta' }
 };
+const POI_CATS = Object.keys(POI_STYLE).filter(k => k !== 'WPT');
+const catOn = k => { const m = store.get('poiCats', {}); return k in m ? m[k] : POI_STYLE[k].on; };
+function setCat(k, on) { const m = store.get('poiCats', {}); m[k] = on; store.set('poiCats', m); refreshPois(); }
+
 function categorize(t) {
-  const tu = t.tourism, h = t.historic, n = t.natural;
+  const tu = t.tourism, h = t.historic, n = t.natural, a = t.amenity, mm = t.man_made, dw = t.drinking_water, e = t.emergency;
+  // Emergencias primero
+  if (e === 'mountain_rescue') return ['SOS', 'Rescate de montaña'];
+  if (e === 'phone') return ['SOS', 'Teléfono de emergencia'];
+  if (e === 'defibrillator') return ['SOS', 'Desfibrilador'];
+  if (a === 'hospital') return ['SOS', 'Hospital'];
+  if (a === 'clinic' || a === 'doctors') return ['SOS', 'Centro de salud'];
+  if (a === 'pharmacy') return ['SOS', 'Farmacia'];
+  // Refugios y alojamiento
   if (tu === 'alpine_hut') return ['REFUGIO', 'Refugio de montaña'];
   if (tu === 'wilderness_hut') return ['REFUGIO', 'Refugio libre'];
-  if (t.amenity === 'shelter') return ['REFUGIO', 'Refugio / abrigo'];
-  const aloj = { hotel: 'Hotel', hostel: 'Albergue', guest_house: 'Casa rural / pensión', motel: 'Motel', apartment: 'Apartamento turístico', chalet: 'Casa rural', camp_site: 'Camping', caravan_site: 'Área de autocaravanas' };
+  if (a === 'shelter') return ['REFUGIO', 'Refugio / abrigo'];
+  const aloj = { hotel: 'Hotel', hostel: 'Albergue', guest_house: 'Casa rural / pensión', motel: 'Motel', apartment: 'Apartamento turístico', chalet: 'Casa rural' };
   if (aloj[tu]) return ['ALOJ', aloj[tu]];
-  if (tu === 'viewpoint') return ['EMBL', 'Mirador'];
-  const hist = { castle: 'Castillo', fort: 'Fortaleza', monument: 'Monumento', ruins: 'Ruinas', archaeological_site: 'Yacimiento arqueológico', monastery: 'Monasterio', tower: 'Torre', aqueduct: 'Acueducto' };
+  if (tu === 'camp_site') return ['CAMP', 'Camping'];
+  if (tu === 'caravan_site') return ['CAMP', 'Área de autocaravanas'];
+  // Agua
+  if (a === 'drinking_water' || mm === 'drinking_fountain') return ['AGUA_P', 'Fuente de agua potable'];
+  if (a === 'water_point') return ['AGUA_P', 'Punto de agua (rellenar depósitos)'];
+  if (n === 'hot_spring') return ['NAT', 'Aguas termales'];
+  const quality = dw === 'yes' || dw === 'treated' ? 'P' : (dw === 'no' || dw === 'untreated' || dw === 'conditional' || dw === 'boil') ? 'N' : '';
+  if (n === 'spring') return quality === 'P' ? ['AGUA_P', 'Manantial con agua potable'] : ['AGUA_N', 'Manantial / fuente natural'];
+  if (mm === 'water_well') return quality === 'P' ? ['AGUA_P', 'Pozo con agua potable'] : ['AGUA_N', 'Pozo'];
+  if (mm === 'water_tap') return quality === 'N' ? ['AGUA_N', 'Grifo (agua no potable)'] : ['AGUA_P', 'Grifo de agua'];
+  if (a === 'watering_place') return ['AGUA_N', 'Abrevadero'];
+  if (a === 'fountain' && quality === 'P') return ['AGUA_P', 'Fuente de agua potable'];
+  // Naturaleza
+  if (tu === 'viewpoint') return ['NAT', 'Mirador'];
+  if (n === 'waterfall' || t.waterway === 'waterfall') return ['NAT', 'Cascada'];
+  if (n === 'cave_entrance') return ['NAT', 'Cueva'];
+  if (n === 'tree' && (t.denotation === 'natural_monument' || t.name)) return ['NAT', 'Árbol singular'];
+  // Patrimonio
+  const hist = { castle: 'Castillo', fort: 'Fortaleza', monument: 'Monumento', ruins: 'Ruinas', archaeological_site: 'Yacimiento arqueológico',
+    monastery: 'Monasterio', tower: 'Torre', aqueduct: 'Acueducto', wayside_shrine: 'Humilladero / ermita', bridge: 'Puente histórico', dolmen: 'Dolmen' };
   if (hist[h]) return ['EMBL', hist[h]];
-  if (n === 'waterfall' || t.waterway === 'waterfall') return ['EMBL', 'Cascada'];
-  if (n === 'cave_entrance') return ['EMBL', 'Cueva'];
+  if (a === 'place_of_worship' && (t.building === 'chapel' || /ermita|santuario/i.test(t.name || ''))) return ['EMBL', 'Ermita / santuario'];
   if (tu === 'attraction') return ['EMBL', 'Lugar de interés'];
+  // Montaña
   if (n === 'peak') return ['CIMA', 'Cima'];
-  if (n === 'spring') return ['AGUA', 'Fuente'];
-  if (t.amenity === 'drinking_water') return ['AGUA', 'Agua potable'];
+  if (n === 'saddle' || t.mountain_pass === 'yes') return ['CIMA', 'Collado / puerto'];
+  // Ocio
+  if (tu === 'picnic_site' || t.leisure === 'picnic_site') return ['PICNIC', 'Área recreativa'];
+  if (a === 'bbq' || t.leisure === 'firepit') return ['PICNIC', 'Barbacoa / zona de fuego'];
+  // 4x4
+  if (t.ford) return ['PASO', t.ford === 'stepping_stones' ? 'Paso de piedras' : 'Vado (cruce de río)'];
+  if (t.barrier) return ['PASO', { gate: 'Puerta / cancela', lift_gate: 'Barrera', chain: 'Cadena', block: 'Bloque', bollard: 'Bolardo' }[t.barrier] || 'Barrera'];
+  // Servicios
+  if (a === 'fuel') return ['GAS', 'Gasolinera'];
+  if (a === 'restaurant') return ['COMER', 'Restaurante'];
+  if (a === 'bar' || a === 'pub') return ['COMER', 'Bar'];
+  if (a === 'cafe') return ['COMER', 'Cafetería'];
+  if (a === 'parking') return ['PARK', 'Aparcamiento'];
+  if (tu === 'information') return ['INFO', t.information === 'visitor_centre' ? 'Centro de visitantes' : 'Oficina de turismo'];
+  if (a === 'toilets') return ['ASEO', 'Aseos'];
   return null;
+}
+// Sitios guardados con la versión anterior
+function remapOld(p) {
+  if (p.c === 'AGUA') p.c = /fuente$/i.test(p.t) || p.t === 'Fuente' ? 'AGUA_N' : 'AGUA_P';
+  else if (p.c === 'ALOJ' && /camping|autocaravanas/i.test(p.t)) p.c = 'CAMP';
+  else if (p.c === 'EMBL' && /mirador|cascada|cueva/i.test(p.t)) p.c = 'NAT';
+  return p;
 }
 async function fetchPois(b) {
   const bb = `${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`;
-  const q = `[out:json][timeout:120];(` +
-    `nwr["tourism"~"^(hotel|hostel|guest_house|motel|apartment|chalet|camp_site|caravan_site|alpine_hut|wilderness_hut)$"](${bb});` +
+  const q = `[out:json][timeout:180];(` +
+    `nwr["tourism"~"^(hotel|hostel|guest_house|motel|apartment|chalet|camp_site|caravan_site|alpine_hut|wilderness_hut|viewpoint|attraction|picnic_site)$"](${bb});` +
+    `nwr["tourism"="information"]["information"~"^(office|visitor_centre)$"](${bb});` +
     `nwr["amenity"="shelter"]["shelter_type"!="public_transport"](${bb});` +
-    `nwr["tourism"~"^(viewpoint|attraction)$"](${bb});` +
-    `nwr["historic"~"^(castle|monument|ruins|archaeological_site|monastery|tower|aqueduct|fort)$"]["name"](${bb});` +
-    `nwr["natural"~"^(waterfall|cave_entrance)$"](${bb});nwr["waterway"="waterfall"](${bb});` +
-    `node["natural"="peak"]["name"](${bb});node["natural"="spring"](${bb});node["amenity"="drinking_water"](${bb});` +
+    `nwr["amenity"~"^(drinking_water|water_point|watering_place|bbq|fuel|hospital|clinic|doctors|pharmacy|restaurant|bar|pub|cafe|parking|toilets)$"](${bb});` +
+    `nwr["amenity"="fountain"]["drinking_water"~"^(yes|treated)$"](${bb});` +
+    `nwr["natural"~"^(spring|hot_spring|waterfall|cave_entrance|saddle)$"](${bb});` +
+    `node["natural"="peak"]["name"](${bb});node["mountain_pass"="yes"](${bb});` +
+    `node["natural"="tree"]["denotation"="natural_monument"](${bb});` +
+    `nwr["man_made"~"^(water_well|water_tap|drinking_fountain)$"](${bb});` +
+    `nwr["waterway"="waterfall"](${bb});nwr["leisure"~"^(picnic_site|firepit)$"](${bb});` +
+    `nwr["historic"~"^(castle|monument|ruins|archaeological_site|monastery|tower|aqueduct|fort|wayside_shrine|bridge|dolmen)$"]["name"](${bb});` +
+    `nwr["amenity"="place_of_worship"]["building"="chapel"](${bb});` +
+    `nwr["emergency"~"^(phone|defibrillator|mountain_rescue)$"](${bb});` +
+    `way["highway"="track"]["ford"](${bb});node["ford"](${bb});` +
+    `way["highway"="track"](${bb})->.t;node(w.t)["barrier"~"^(gate|lift_gate|chain|block)$"];` +
     `);out center tags;`;
   const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
@@ -338,7 +420,8 @@ async function fetchPois(b) {
     const t = e.tags || {}, cat = categorize(t);
     const lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
     if (!cat || lat == null) continue;
-    const extra = [t.ele && t.ele + ' m', t.phone && 'Tel. ' + t.phone, t.website, t.description].filter(Boolean).join('\n');
+    const extra = [t.ele && t.ele + ' m', t.opening_hours && 'Horario: ' + t.opening_hours, t.seasonal && t.seasonal !== 'no' && 'Puede secarse según la temporada',
+      t.phone && 'Tel. ' + t.phone, t.website, t.description].filter(Boolean).join('\n');
     out.push({ id: e.type + e.id, lat, lon, n: t.name || cat[1], c: cat[0], t: cat[1], x: extra });
   }
   return out;
@@ -351,25 +434,27 @@ const pinIcon = (st, big) => L.divIcon({ className: '', iconSize: big ? [34, 34]
 async function loadPois() {
   const seen = new Set(), out = [];
   const keys = (await kv.keys('pois/')).sort().reverse();
-  for (const k of keys) for (const p of (await kv.get(k)) || []) if (!seen.has(p.id)) { seen.add(p.id); out.push(p); }
-  const order = ['REFUGIO', 'ALOJ', 'AGUA', 'EMBL', 'CIMA'];
-  allPois = out.sort((a, b) => order.indexOf(a.c) - order.indexOf(b.c));
+  for (const k of keys) for (const p of (await kv.get(k)) || []) if (!seen.has(p.id)) { seen.add(p.id); out.push(remapOld(p)); }
+  allPois = out.sort((a, b) => POI_CATS.indexOf(a.c) - POI_CATS.indexOf(b.c));
   refreshPois();
 }
 function refreshPois() {
   poiLayer.clearLayers();
   if (!store.get('pois', true) || map.getZoom() < 12) return;
   const b = map.getBounds(); let n = 0;
+  const on = Object.fromEntries(POI_CATS.map(k => [k, catOn(k)]));
   for (const p of allPois) {
-    if (n >= 350) break;
-    if (!b.contains([p.lat, p.lon])) continue;
+    if (n >= 500) break;
+    if (!on[p.c] || !b.contains([p.lat, p.lon])) continue;
     L.marker([p.lat, p.lon], { icon: pinIcon(POI_STYLE[p.c] || POI_STYLE.EMBL), keyboard: false })
       .on('click', () => poiDialog(p)).addTo(poiLayer);
     n++;
   }
 }
 function poiDialog(p) {
-  openSheet(p.n, `<p>${esc(p.t)}</p>${p.x ? `<p>${esc(p.x)}</p>` : ''}<p><small>${coords(p.lat, p.lon)}</small></p>`, [
+  const warn = p.c === 'AGUA_N' ? '<p><b>Agua sin tratar o sin garantía sanitaria.</b> Hiérvela o fíltrala antes de beber.</p>'
+    : p.c === 'AGUA_P' ? '<p>Marcada como potable en OpenStreetMap. Fíjate en el cartel: puede cambiar o secarse en verano.</p>' : '';
+  openSheet(p.n, `<p>${esc(p.t)}</p>${warn}${p.x ? `<p>${esc(p.x)}</p>` : ''}<p><small>${coords(p.lat, p.lon)}</small></p>`, [
     { label: 'Ir aquí', fn: () => goTo([p.lat, p.lon], p.n) },
     { label: 'Guardar como punto', fn: () => { points.push({ id: uid(), lat: p.lat, lon: p.lon, title: p.n, note: p.t, cat: 6, time: Date.now() }); savePoints(); } },
     { label: 'Cerrar', cls: 'main' }
@@ -948,8 +1033,8 @@ async function goTo(target, name, isHome) {
     startNav(path, `${name} · ${how}`, how !== 'en línea recta (sin cobertura)', target);
   };
   listSheet(`Ir a ${name}`, [
-    { label: 'A pie', sub: 'Por senderos y caminos', icon: '🚶', fn: () => go('foot') },
-    { label: 'En coche / 4x4', sub: 'Por pistas y carreteras', icon: '🚙', fn: () => go('car') }
+    { label: 'A pie', sub: 'Por senderos y caminos', icon: '🚶', color: '#2F5D46', fn: () => go('foot') },
+    { label: 'En coche / 4x4', sub: 'Por pistas y carreteras', icon: '🚙', color: '#455A64', fn: () => go('car') }
   ], [{ label: 'Cancelar' }]);
 }
 function followRoute(r, reverse) {
@@ -978,10 +1063,10 @@ function homeSheet() {
     [{ label: 'Cancelar' }, { label: 'Marcar casa aquí', cls: 'main', fn: setHomeHere }]);
   const d = me ? ' · a ' + fmtDist(haversine(me, [home.lat, home.lon])) : '';
   listSheet('Casa' + d, [
-    { label: 'Volver a casa', sub: 'Camino más rápido con flecha', icon: '⌂', fn: () => goTo([home.lat, home.lon], 'Casa', true) },
-    { label: 'Mover la casa a mi posición', icon: '⊕', fn: setHomeHere },
-    { label: 'Ver la casa en el mapa', icon: '◎', fn: () => map.setView([home.lat, home.lon], Math.max(map.getZoom(), 15)) },
-    { label: 'Quitar la casa', icon: '✕', fn: () => { home = null; store.set('home', null); drawHome(); } }
+    { label: 'Volver a casa', sub: 'Camino más rápido con flecha', icon: '⌂', color: '#2F5D46', fn: () => goTo([home.lat, home.lon], 'Casa', true) },
+    { label: 'Mover la casa a mi posición', icon: '⊕', color: '#455A64', fn: setHomeHere },
+    { label: 'Ver la casa en el mapa', icon: '◎', color: '#455A64', fn: () => map.setView([home.lat, home.lon], Math.max(map.getZoom(), 15)) },
+    { label: 'Quitar la casa', icon: '✕', color: '#A3271D', fn: () => { home = null; store.set('home', null); drawHome(); } }
   ]);
 }
 $('bHome').addEventListener('click', homeSheet);
@@ -1000,10 +1085,10 @@ map.on('click', e => { if (placing) { endPlacing(); addPointDialog(e.latlng); } 
 $('placeCancel').addEventListener('click', endPlacing);
 $('placeOk').addEventListener('click', () => { const c = map.getCenter(); endPlacing(); addPointDialog(c); });
 $('bMark').addEventListener('click', () => { startWatch(); listSheet('Puntos', [
-  { label: 'Poner punto en el mapa', sub: 'Tocando el sitio en el mapa', icon: '✚', fn: startPlacing },
-  { label: 'Marcar punto aquí', sub: 'En tu posición actual', icon: '⊕', fn: () => me ? addPointDialog(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
-  { label: 'Añadir punto con coordenadas', sub: 'Escribe latitud y longitud', icon: '⌖', fn: manualPoint },
-  { label: 'Ir a un punto…', sub: `${points.length} puntos guardados`, icon: '➤', fn: goToList }
+  { label: 'Poner punto en el mapa', sub: 'Tocando el sitio en el mapa', icon: '✚', color: '#FF5A1F', fn: startPlacing },
+  { label: 'Marcar punto aquí', sub: 'En tu posición actual', icon: '⊕', color: '#2F5D46', fn: () => me ? addPointDialog(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
+  { label: 'Añadir punto con coordenadas', sub: 'Escribe latitud y longitud', icon: '⌖', color: '#455A64', fn: manualPoint },
+  { label: 'Ir a un punto…', sub: `${points.length} puntos guardados`, icon: '➤', color: '#7A2E8E', fn: goToList }
 ]); });
 function manualPoint() {
   openSheet('Punto con coordenadas', `<p>Grados decimales, como en Google Maps. Ejemplo: 40.41678, -3.70379</p>
@@ -1051,22 +1136,44 @@ function offRouteSheet() {
   ]);
 }
 
+
+// ------------------------------------------------------------------ menú de sitios de interés
+function sitesSheet() {
+  const all = store.get('pois', true);
+  const count = k => allPois.filter(p => p.c === k).length;
+  listSheet('Sitios en el mapa', [
+    { label: 'Mostrar sitios en el mapa', sub: all ? 'Se ven a partir de zoom 12' : 'Ahora ocultos', icon: '◎', color: '#1B3352', toggle: all,
+      fn: v => { store.set('pois', v); refreshPois(); } },
+    ...POI_CATS.map(k => ({ label: POI_STYLE[k].l, sub: count(k) ? `${count(k)} guardados` : 'Ninguno guardado aún', icon: POI_STYLE[k].g, color: POI_STYLE[k].c,
+      toggle: catOn(k), fn: v => setCat(k, v) })),
+    { label: 'Descargar sitios de esta zona', sub: 'Solo los sitios, sin el mapa', icon: '⤓', color: '#1B3352', keep: false, fn: async () => {
+      if (!navigator.onLine) return status('Sin conexión', 3000);
+      if (map.getZoom() < 10) return status('Acerca un poco más el mapa', 3000);
+      status('Buscando sitios en OpenStreetMap…');
+      try { const list = await fetchPois(map.getBounds()); await kv.set('pois/' + Date.now(), list); await loadPois(); status(`${list.length} sitios guardados ✓`, 4000); }
+      catch { status('No se pudieron bajar los sitios. Inténtalo con mejor cobertura o en una zona más pequeña', 5000); }
+    } }
+  ], [{ label: 'Hecho', cls: 'main' }]);
+}
+$('bSites').addEventListener('click', sitesSheet);
+
 // ------------------------------------------------------------------ menú
 $('bMenu').addEventListener('click', () => listSheet('Senda', [
-  { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', fn: () => $('fileGpx').click() },
-  { label: 'Mis rutas', icon: '〰', fn: () => library('route') },
-  { label: 'Mis recorridos grabados', icon: '◷', fn: () => library('track') },
-  { label: 'Mis puntos marcados', icon: '⚑', fn: pointsList },
-  { label: 'Exportar mis puntos (GPX)', icon: '⇪', fn: () => points.length
+  { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', color: '#1E5AA8', fn: () => $('fileGpx').click() },
+  { label: 'Mis rutas', icon: '〰', color: '#1E5AA8', fn: () => library('route') },
+  { label: 'Mis recorridos grabados', icon: '◷', color: '#9C4A27', fn: () => library('track') },
+  { label: 'Mis puntos marcados', icon: '⚑', color: '#2F5D46', fn: pointsList },
+  { label: 'Exportar mis puntos (GPX)', icon: '⇪', color: '#2F5D46', fn: () => points.length
       ? shareGpx('Mis puntos Senda', gpxXml('Mis puntos Senda', [], points.map(p => ({ lat: p.lat, lon: p.lon, name: p.title, desc: [(USER_CATS[p.cat] || {}).l, p.note].filter(Boolean).join(' · ') }))))
       : status('No tienes puntos marcados', 2500) },
-  { label: 'Aviso fuera de ruta', sub: `A ${store.get('offRoute', 30)} m de la ruta`, icon: '⚠', fn: offRouteSheet },
-  { label: 'Zonas guardadas y espacio', icon: '▤', fn: storageInfo },
-  { label: 'Instalar en el móvil', icon: '▣', fn: installHelp },
-  { label: 'Ayuda y fuentes de los mapas', icon: '?', fn: () => alertSheet('Cómo usar Senda', HELP) },
-  ...(isAdmin() ? [{ label: 'Añadir usuario', sub: 'Darle acceso a alguien nuevo', icon: '＋', fn: () => navigator.onLine ? newUserSheet() : alertSheet('Sin conexión', 'Para añadir usuarios necesitas internet.') },
-    { label: 'Usuarios', sub: 'Ver todos, suspender o eliminar', icon: '★', fn: adminPanel }] : []),
-  { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', fn: accountSheet }
+  { label: 'Sitios en el mapa', sub: 'Agua, refugios, alojamiento, emergencias…', icon: '★', color: '#B07A10', fn: sitesSheet },
+  { label: 'Aviso fuera de ruta', sub: `A ${store.get('offRoute', 30)} m de la ruta`, icon: '!', color: '#E65100', fn: offRouteSheet },
+  { label: 'Zonas guardadas y espacio', icon: '▤', color: '#455A64', fn: storageInfo },
+  { label: 'Instalar en el móvil', icon: '▣', color: '#455A64', fn: installHelp },
+  { label: 'Ayuda y fuentes de los mapas', icon: '?', color: '#455A64', fn: () => alertSheet('Cómo usar Senda', HELP) },
+  ...(isAdmin() ? [{ label: 'Añadir usuario', sub: 'Darle acceso a alguien nuevo', icon: '+', color: '#1B3352', fn: () => navigator.onLine ? newUserSheet() : alertSheet('Sin conexión', 'Para añadir usuarios necesitas internet.') },
+    { label: 'Usuarios', sub: 'Ver todos, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel }] : []),
+  { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet }
 ]));
 function pointsList() {
   if (!points.length) return alertSheet('Mis puntos', 'Mantén pulsado el mapa para marcar un punto.');
