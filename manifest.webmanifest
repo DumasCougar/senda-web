@@ -1,6 +1,6 @@
 {
-  "name": "Senda · rutas sin conexión",
-  "short_name": "Senda",
+  "name": "Avanzada · rutas sin conexión",
+  "short_name": "Avanzada",
   "description": "Rutas a pie y en 4x4 con mapas del IGN y militares, también sin cobertura.",
   "start_url": "./",
   "scope": "./",

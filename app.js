@@ -1,4 +1,4 @@
-/* Senda · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
+/* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
 
@@ -657,7 +657,7 @@ function parseGpx(text, fallback) {
 }
 function gpxXml(name, segs, wpts) {
   const x = s => esc(s);
-  let o = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Senda" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${x(name)}</name></metadata>\n`;
+  let o = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Avanzada" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${x(name)}</name></metadata>\n`;
   for (const w of wpts) o += `<wpt lat="${w.lat}" lon="${w.lon}"><name>${x(w.name)}</name>${w.desc ? `<desc>${x(w.desc)}</desc>` : ''}</wpt>\n`;
   if (segs.length) {
     o += `<trk><name>${x(name)}</name>\n`;
@@ -1002,7 +1002,7 @@ async function verifyAccess() {
   if (!navigator.onLine) return;
   try {
     const p = await loadProfile();
-    if (!p || !p.approved) return logout('Tu acceso a Senda se ha retirado. Habla con el administrador.');
+    if (!p || !p.approved) return logout('Tu acceso a Avanzada se ha retirado. Habla con el administrador.');
     rpc('touch').catch(() => {});
   } catch (err) {
     if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
@@ -1233,7 +1233,7 @@ function setHomeHere() {
 }
 function homeSheet() {
   startWatch();
-  if (!home) return openSheet('Volver a casa', '<p>Marca este sitio como «casa» (el coche, el refugio, el inicio de la ruta…). Cuando quieras volver, pulsa otra vez y Senda te guía.</p>',
+  if (!home) return openSheet('Volver a casa', '<p>Marca este sitio como «casa» (el coche, el refugio, el inicio de la ruta…). Cuando quieras volver, pulsa otra vez y Avanzada te guía.</p>',
     [{ label: 'Cancelar' }, { label: 'Marcar casa aquí', cls: 'main', fn: setHomeHere }]);
   const d = me ? ' · a ' + fmtDist(haversine(me, [home.lat, home.lon])) : '';
   listSheet('Casa' + d, [
@@ -1333,18 +1333,18 @@ function sitesSheet() {
 $('bSites').addEventListener('click', sitesSheet);
 
 // ------------------------------------------------------------------ menú
-$('bMenu').addEventListener('click', () => listSheet('Senda', [
+$('bMenu').addEventListener('click', () => listSheet('Avanzada', [
   { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', color: '#1E5AA8', fn: () => $('fileGpx').click() },
   { label: 'Mis rutas', icon: '〰', color: '#1E5AA8', fn: () => library('route') },
   { label: 'Mis recorridos grabados', icon: '◷', color: '#9C4A27', fn: () => library('track') },
   { label: 'Mis puntos marcados', icon: '⚑', color: '#2F5D46', fn: pointsList },
   { label: 'Exportar mis puntos (GPX)', icon: '⇪', color: '#2F5D46', fn: () => points.length
-      ? shareGpx('Mis puntos Senda', gpxXml('Mis puntos Senda', [], points.map(p => ({ lat: p.lat, lon: p.lon, name: p.title, desc: [(USER_CATS[p.cat] || {}).l, p.note].filter(Boolean).join(' · ') }))))
+      ? shareGpx('Mis puntos Avanzada', gpxXml('Mis puntos Avanzada', [], points.map(p => ({ lat: p.lat, lon: p.lon, name: p.title, desc: [(USER_CATS[p.cat] || {}).l, p.note].filter(Boolean).join(' · ') }))))
       : status('No tienes puntos marcados', 2500) },
   { label: 'Aviso fuera de ruta', sub: `A ${store.get('offRoute', 30)} m de la ruta`, icon: '!', color: '#E65100', fn: offRouteSheet },
   { label: 'Zonas guardadas y espacio', icon: '▤', color: '#455A64', fn: storageInfo },
   { label: 'Instalar en el móvil', icon: '▣', color: '#455A64', fn: installHelp },
-  { label: 'Ayuda y fuentes de los mapas', icon: '?', color: '#455A64', fn: () => alertSheet('Cómo usar Senda', HELP) },
+  { label: 'Ayuda y fuentes de los mapas', icon: '?', color: '#455A64', fn: () => alertSheet('Cómo usar Avanzada', HELP) },
   ...(isAdmin() ? [{ label: 'Usuarios', sub: 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel }] : []),
   { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet }
 ]));
@@ -1369,7 +1369,7 @@ async function storageInfo() {
     }) },
     { label: autoCache ? 'Dejar de guardar automáticamente' : 'Guardar el mapa automáticamente', fn: () => {
       autoCache = !autoCache; store.set('autoCache', autoCache);
-      status(autoCache ? 'Senda guardará el mapa que veas y el de alrededor de tu posición' : 'Guardado automático desactivado', 4000);
+      status(autoCache ? 'Avanzada guardará el mapa que veas y el de alrededor de tu posición' : 'Guardado automático desactivado', 4000);
     } },
     { label: 'Ver zonas en el mapa', fn: () => { store.set('showZones', true); drawZones(); checkUnsaved(); } },
     { label: 'Cerrar', cls: 'main' }
@@ -1377,19 +1377,19 @@ async function storageInfo() {
 }
 function installHelp() {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-  alertSheet('Instalar Senda', ios
-    ? 'En el iPhone, abre esta página en Safari, pulsa el botón Compartir (el cuadrado con la flecha) y elige «Añadir a pantalla de inicio». Aparecerá el icono de Senda como una app más.'
+  alertSheet('Instalar Avanzada', ios
+    ? 'En el iPhone, abre esta página en Safari, pulsa el botón Compartir (el cuadrado con la flecha) y elige «Añadir a pantalla de inicio». Aparecerá el icono de Avanzada como una app más.'
     : 'En Chrome, abre el menú ⋮ y pulsa «Instalar aplicación» o «Añadir a pantalla de inicio». En Android también tienes la app nativa, que graba con la pantalla apagada.');
 }
 const HELP = `ANTES DE SALIR (con cobertura)
-· Senda guarda sola el mapa que vas viendo y el de alrededor de tu posición mientras hay cobertura.
+· Avanzada guarda sola el mapa que vas viendo y el de alrededor de tu posición mientras hay cobertura.
 · Para llevar una zona entera, acércate a ella y pulsa el botón de descarga: se guardan el mapa, las rutas señalizadas y los sitios de interés.
 · Repite en cada capa que quieras llevar (topográfico, militar, ortofoto…).
 · Importa la ruta GPX desde el menú.
 
 EN RUTA (sin cobertura)
-· «● Grabar» guarda tu recorrido. En la web la pantalla debe seguir encendida (Senda la mantiene encendida mientras graba).
-· Si sigues una ruta y te alejas de ella, Senda pita y vibra. La distancia se cambia en el menú, en «Aviso fuera de ruta».
+· «● Grabar» guarda tu recorrido. En la web la pantalla debe seguir encendida (Avanzada la mantiene encendida mientras graba).
+· Si sigues una ruta y te alejas de ella, Avanzada pita y vibra. La distancia se cambia en el menú, en «Aviso fuera de ruta».
 · Mantén pulsado el mapa para marcar fuentes, pasos difíciles, aparcamientos…
 · El botón de posición te centra y te sigue.
 
