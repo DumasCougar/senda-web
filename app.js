@@ -73,7 +73,22 @@ async function tileFromCache(url) {
   try { const c = await caches.open(TILES); const r = await c.match(url); return r ? await r.blob() : null; } catch { return null; }
 }
 
-// Capa de teselas que primero mira en las zonas guardadas
+// Guarda sola cada tesela que se mira, para poder usarla luego sin conexión.
+let autoCache = store.get('autoCache', true);
+let autoCacheWarned = false;
+async function cacheTile(url, blob) {
+  if (!autoCache || !navigator.onLine) return;
+  try {
+    const c = await caches.open(TILES);
+    if (await c.match(url)) return;
+    await c.put(url, new Response(blob, { headers: { 'Content-Type': blob.type || 'image/png' } }));
+  } catch (e) {
+    // Si el navegador se queda sin espacio, deja de guardar y avisa una vez.
+    if (!autoCacheWarned) { autoCacheWarned = true; status('El móvil se está quedando sin espacio: libera sitio o borra zonas antiguas', 6000); }
+  }
+}
+
+// Capa de teselas: primero mira lo guardado; si baja de internet, lo guarda al vuelo.
 const OfflineLayer = L.TileLayer.extend({
   initialize(urlFn, opts) { this._fn = urlFn; L.TileLayer.prototype.initialize.call(this, '', opts); },
   getTileUrl(c) { return this._fn(c.z, c.x, c.y); },
@@ -82,9 +97,28 @@ const OfflineLayer = L.TileLayer.extend({
     img.alt = ''; img.setAttribute('role', 'presentation');
     const url = this.getTileUrl(coords);
     tileFromCache(url).then(blob => {
-      img.onload = () => { if (blob) URL.revokeObjectURL(img.src); done(null, img); };
-      img.onerror = e => done(e, img);
-      img.src = blob ? URL.createObjectURL(blob) : url;
+      if (blob) {
+        img.onload = () => { URL.revokeObjectURL(img.src); done(null, img); };
+        img.onerror = e => done(e, img);
+        img.src = URL.createObjectURL(blob);
+        return;
+      }
+      if (!navigator.onLine) { done(new Error('sin conexión y sin guardar'), img); return; }
+      // Descarga la tesela y la guarda a la vez (una sola petición).
+      fetch(url, { mode: 'cors' }).then(r => {
+        if (!r.ok) throw new Error('http ' + r.status);
+        return r.blob();
+      }).then(b => {
+        cacheTile(url, b);
+        img.onload = () => { URL.revokeObjectURL(img.src); done(null, img); };
+        img.onerror = e => done(e, img);
+        img.src = URL.createObjectURL(b);
+      }).catch(() => {
+        // Si falla el fetch con CORS, al menos muestra la tesela directa.
+        img.onload = () => done(null, img);
+        img.onerror = e => done(e, img);
+        img.src = url;
+      });
     });
     return img;
   }
@@ -491,6 +525,38 @@ $('fileGpx').addEventListener('change', async e => {
   } catch (err) { alertSheet('No se pudo abrir', err.message || String(err)); }
 });
 
+
+// ------------------------------------------------------------------ guardar el mapa alrededor de tu posición
+// Además de cada tesela que se ve, baja un margen alrededor de donde estás para tenerlo sin cobertura.
+let lastAround = '';
+async function cacheAround(lat, lon) {
+  if (!autoCache || !navigator.onLine) return;
+  const d = baseDef(baseKey);
+  const z = Math.min(Math.max(Math.round(map.getZoom()), 14), d.max);
+  const rad = Math.PI / 180;
+  const tile = zz => { const n = 2 ** zz; return [Math.floor((lon + 180) / 360 * n),
+    Math.floor((1 - Math.log(Math.tan(lat * rad) + 1 / Math.cos(lat * rad)) / Math.PI) / 2 * n), n]; };
+  const [cx, cy] = tile(z);
+  const key = `${baseKey}/${milSheet}/${z}/${cx}/${cy}`;
+  if (key === lastAround) return;
+  lastAround = key;
+  const urls = [];
+  const ring = (fn, zz, r) => { const [fx, fy, n] = tile(zz);
+    for (let x = fx - r; x <= fx + r; x++) for (let y = fy - r; y <= fy + r; y++) if (x >= 0 && y >= 0 && x < n && y < n) urls.push(fn(zz, x, y)); };
+  ring(d.url, z, 3);
+  if (z - 1 >= 13) ring(d.url, z - 1, 2);
+  if (store.get('trails', true)) ring(TRAILS.url, Math.min(z, TRAILS.max), 2);
+  const cache = await caches.open(TILES);
+  let i = 0;
+  const worker = async () => {
+    while (i < urls.length) {
+      const u = urls[i++];
+      try { if (!(await cache.match(u))) { const r = await fetch(u, { mode: 'cors' }); if (r.ok) await cacheTile(u, await r.blob()); } } catch {}
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+}
+
 // ------------------------------------------------------------------ posición y grabación
 let me = null, meMarker = null, accCircle = null, follow = false, watchId = null;
 const rec = store.get('rec', null) || { on: false, pts: [], start: 0, dist: 0, gain: 0, ref: null, alt: null };
@@ -516,6 +582,7 @@ function onPos(p) {
   if (rec.on) addPoint(c, p.timestamp);
   if (nav.on) navUpdate();
   reportLocation(c);
+  cacheAround(c.latitude, c.longitude);
 }
 function addPoint(c, t) {
   if (c.accuracy > 35) return;
@@ -665,7 +732,7 @@ $('loginForm').addEventListener('submit', async e => {
     saveSession(await authFetch('/auth/v1/token?grant_type=password', { email: $('lEmail').value.trim(), password: $('lPass').value }));
     const p = await loadProfile();
     if (!p || !p.approved) { logout('Tu cuenta no tiene acceso. Pídeselo al administrador.'); }
-    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); setTimeout(locationNotice, 2600); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
       : /invalid/i.test(err.message) ? 'Correo o contraseña incorrectos.' : err.message;
@@ -681,7 +748,6 @@ async function verifyAccess() {
     if (!p || !p.approved) return logout('Tu acceso a Senda se ha retirado. Habla con el administrador.');
     rpc('touch').catch(() => {});
     rpc('my_location_sharing').then(v => store.set('shareLoc', v !== false)).catch(() => {});
-    setTimeout(locationNotice, 1500);
   } catch (err) {
     if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
   }
@@ -973,11 +1039,6 @@ function reportLocation(c) {
   lastReport = Date.now();
   rpc('report_location', { p_lat: c.latitude, p_lon: c.longitude, p_acc: Math.round(c.accuracy || 0) }).catch(() => { lastReport = 0; });
 }
-function locationNotice() {
-  if (store.get('locNotice', false)) return;
-  store.set('locNotice', true);
-  alertSheet('Tu ubicación', 'Mientras usas Senda, tu última posición se comparte con el administrador para que el grupo esté localizado en el monte. Puedes desactivarlo cuando quieras en ☰ → Mi cuenta.');
-}
 async function setSharing(on) {
   store.set('shareLoc', on);
   try { await rpc('set_location_sharing', { p_on: on }); status(on ? 'Compartes tu ubicación con el administrador' : 'Ya no compartes tu ubicación', 3500); }
@@ -1062,6 +1123,10 @@ async function storageInfo() {
       await caches.delete(TILES); for (const k of await kv.keys('pois/')) await kv.del(k);
       store.set('zones', []); allPois = []; refreshPois(); baseLayer.redraw(); status('Mapas guardados borrados', 3000);
     }) },
+    { label: autoCache ? 'Dejar de guardar automáticamente' : 'Guardar el mapa automáticamente', fn: () => {
+      autoCache = !autoCache; store.set('autoCache', autoCache);
+      status(autoCache ? 'Senda guardará el mapa que veas y el de alrededor de tu posición' : 'Guardado automático desactivado', 4000);
+    } },
     { label: 'Ver zonas en el mapa', fn: () => zones.forEach(z => L.rectangle([[z.b[0], z.b[1]], [z.b[2], z.b[3]]], { color: '#2F5D46', weight: 2, fillOpacity: 0.06, interactive: false }).addTo(map)) },
     { label: 'Cerrar', cls: 'main' }
   ]);
@@ -1073,7 +1138,8 @@ function installHelp() {
     : 'En Chrome, abre el menú ⋮ y pulsa «Instalar aplicación» o «Añadir a pantalla de inicio». En Android también tienes la app nativa, que graba con la pantalla apagada.');
 }
 const HELP = `ANTES DE SALIR (con cobertura)
-· Acerca el mapa a la zona de la excursión y pulsa el botón de descarga. Se guardan el mapa, las rutas señalizadas y los sitios de interés.
+· Senda guarda sola el mapa que vas viendo y el de alrededor de tu posición mientras hay cobertura.
+· Para llevar una zona entera, acércate a ella y pulsa el botón de descarga: se guardan el mapa, las rutas señalizadas y los sitios de interés.
 · Repite en cada capa que quieras llevar (topográfico, militar, ortofoto…).
 · Importa la ruta GPX desde el menú.
 
@@ -1092,6 +1158,7 @@ FUENTES
 if (session) verifyAccess(); else showLogin();
 window.addEventListener('online', verifyAccess);
 loadPois(); loadRoutes();
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
 if (navigator.permissions) navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startWatch(); }).catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
