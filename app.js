@@ -500,7 +500,7 @@ let wakeLock = null, ticker = 0, lastSave = 0;
 function startWatch() {
   if (watchId != null || !navigator.geolocation) return;
   watchId = navigator.geolocation.watchPosition(onPos, err => {
-    if (err.code === 1) alertSheet('Sin permiso de ubicación', 'Permite la ubicación para este sitio en los ajustes del navegador para ver tu posición y grabar recorridos.');
+    if (err.code === 1) { if (sheet.hidden) alertSheet('Sin permiso de ubicación', 'Permite la ubicación para este sitio en los ajustes del navegador para ver tu posición y grabar recorridos.'); else status('Sin permiso de ubicación: actívalo en los ajustes del navegador', 5000); }
   }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
 }
 function onPos(p) {
@@ -931,7 +931,14 @@ function parseCoords(t) {
   const lat = +n[0], lon = +n[1];
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;
 }
+let placing = false;
+function startPlacing() { placing = true; $('placeUI').hidden = false; document.querySelector('.panel').style.visibility = 'hidden'; }
+function endPlacing() { placing = false; $('placeUI').hidden = true; document.querySelector('.panel').style.visibility = ''; }
+map.on('click', e => { if (placing) { endPlacing(); addPointDialog(e.latlng); } });
+$('placeCancel').addEventListener('click', endPlacing);
+$('placeOk').addEventListener('click', () => { const c = map.getCenter(); endPlacing(); addPointDialog(c); });
 $('bMark').addEventListener('click', () => { startWatch(); listSheet('Puntos', [
+  { label: 'Poner punto en el mapa', sub: 'Tocando el sitio en el mapa', icon: '✚', fn: startPlacing },
   { label: 'Marcar punto aquí', sub: 'En tu posición actual', icon: '⊕', fn: () => me ? addPointDialog(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
   { label: 'Añadir punto con coordenadas', sub: 'Escribe latitud y longitud', icon: '⌖', fn: manualPoint },
   { label: 'Ir a un punto…', sub: `${points.length} puntos guardados`, icon: '➤', fn: goToList }
