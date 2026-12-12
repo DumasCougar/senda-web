@@ -85,3 +85,18 @@ button{font:inherit;color:inherit;cursor:pointer}
 .tag.off{background:#f6e3df;color:#a3271d}.tag.adm{background:#f4e6d0;color:#8a5a12}
 .sheet .check{display:flex;gap:10px;align-items:center;margin-top:12px;color:var(--ink);font-size:15px}
 .sheet .check input{width:22px;height:22px}
+
+.navcard{position:fixed;top:calc(14px + var(--st));left:calc(10px + var(--sl));right:calc(76px + var(--sr));z-index:550;
+  display:flex;gap:12px;align-items:center;background:var(--cream);border:2px solid var(--forest);border-radius:20px;padding:10px 12px;box-shadow:0 3px 14px #0003}
+.navcard[hidden]{display:none}
+.navcard.off{border-color:#c0392b;background:#fdeceb}
+.arrow-wrap{width:64px;height:64px;flex:none;border-radius:50%;background:var(--forest);display:grid;place-items:center}
+.navcard.off .arrow-wrap{background:#c0392b}
+#navArrow{width:46px;height:46px;fill:#fff;transition:transform .35s ease-out}
+.navtxt{flex:1;display:grid;min-width:0}
+.navtxt b{font-size:24px;line-height:1.1}
+.navtxt span{font-size:13px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.navtxt .warn{color:#c0392b;font-weight:700;font-size:14px}
+#navStop{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px;flex:none}
+#status{top:calc(110px + var(--st))}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}

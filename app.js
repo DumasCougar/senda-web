@@ -336,6 +336,7 @@ function refreshPois() {
 }
 function poiDialog(p) {
   openSheet(p.n, `<p>${esc(p.t)}</p>${p.x ? `<p>${esc(p.x)}</p>` : ''}<p><small>${coords(p.lat, p.lon)}</small></p>`, [
+    { label: 'Ir aquí', fn: () => goTo([p.lat, p.lon], p.n) },
     { label: 'Guardar como punto', fn: () => { points.push({ id: uid(), lat: p.lat, lon: p.lon, title: p.n, note: p.t, cat: 6, time: Date.now() }); savePoints(); } },
     { label: 'Cerrar', cls: 'main' }
   ]);
@@ -375,7 +376,8 @@ function addPointDialog(ll) {
 function pointDialog(p) {
   openSheet(p.title, `<p>${esc((USER_CATS[p.cat] || USER_CATS[6]).l)}</p>${p.note ? `<p>${esc(p.note)}</p>` : ''}<p><small>${coords(p.lat, p.lon)}</small></p>`, [
     { label: 'Borrar', cls: 'danger', fn: () => { points = points.filter(q => q.id !== p.id); savePoints(); } },
-    { label: 'Cerrar', cls: 'main' }
+    { label: 'Cerrar' },
+    { label: 'Ir aquí', cls: 'main', fn: () => goTo([p.lat, p.lon], p.title) }
   ]);
 }
 
@@ -460,10 +462,12 @@ function fitRoute(r) {
 function routeInfo(r) {
   const s = stats(r);
   openSheet(r.name, `<p>Distancia: ${nf2.format(s.d / 1000)} km\nSubida: ${Math.round(s.up)} m · Bajada: ${Math.round(s.down)} m\nPuntos marcados: ${r.wpts.length}</p>`, [
+    { label: 'Seguir ruta', cls: 'main', fn: () => { r.visible = true; saveRoute(r); followRoute(r, false); } },
+    { label: 'Seguir al revés', fn: () => { r.visible = true; saveRoute(r); followRoute(r, true); } },
     { label: r.visible ? 'Ocultar' : 'Mostrar', fn: () => { r.visible = !r.visible; saveRoute(r); } },
     { label: 'Compartir GPX', fn: () => shareGpx(r.name, gpxXml(r.name, r.segs, r.wpts)) },
     { label: 'Borrar', cls: 'danger', fn: () => confirmSheet(`¿Borrar «${r.name}»?`, 'Se eliminará de este dispositivo y no se puede deshacer.', 'Borrar', () => deleteRoute(r)) },
-    { label: 'Cerrar', cls: 'main' }
+    { label: 'Cerrar' }
   ]);
 }
 function library(kind) {
@@ -508,7 +512,9 @@ function onPos(p) {
   } else { meMarker.setLatLng(me); accCircle.setLatLng(me).setRadius(c.accuracy); }
   if (follow) map.panTo(me, { animate: true });
   if (c.altitude != null && !rec.on) $('sAlt').textContent = Math.round(c.altitude) + ' m';
+  if (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 0.8) gpsCourse = c.heading;
   if (rec.on) addPoint(c, p.timestamp);
+  if (nav.on) navUpdate();
 }
 function addPoint(c, t) {
   if (c.accuracy > 35) return;
@@ -559,6 +565,7 @@ function startRec() {
   trackLine.setLatLngs([]);
   store.set('rec', rec);
   startWatch(); setFollow(true); keepAwake();
+  if (!home && me) { home = { lat: me[0], lon: me[1], t: Date.now() }; store.set('home', home); drawHome(); }
   clearInterval(ticker); ticker = setInterval(drawStats, 1000);
   drawStats();
   status('Grabando. Deja la pantalla encendida mientras caminas.', 4000);
@@ -704,9 +711,9 @@ async function adminPanel() {
   try { users = await api('/rest/v1/profiles?select=*&order=created_at.asc'); }
   catch (err) { return alertSheet('Usuarios', 'No se pudo cargar la lista: ' + err.message); }
   const active = users.filter(u => u.approved).length;
-  openSheet('Usuarios', `<p>${users.length} usuarios · ${active} con acceso</p><div class="users">` + users.map((u, i) => `
+  openSheet('Usuarios', `<p>${users.length} usuarios · ${active} activos · ${users.length - active} suspendidos</p><div class="users">` + users.map((u, i) => `
     <button class="user" data-i="${i}"><b>${esc(u.name || u.email)}</b><small>${esc(u.email)} · última conexión: ${ago(u.last_seen)}</small>
-    <span class="tag ${u.approved ? '' : 'off'}">${u.approved ? 'Con acceso' : 'Sin acceso'}</span>${u.role === 'admin' ? '<span class="tag adm">Administrador</span>' : ''}${u.id === session.user.id ? '<span class="tag">Tú</span>' : ''}</button>`).join('') + '</div>',
+    <span class="tag ${u.approved ? '' : 'off'}">${u.approved ? 'Activo' : 'Suspendido'}</span>${u.role === 'admin' ? '<span class="tag adm">Administrador</span>' : ''}${u.id === session.user.id ? '<span class="tag">Tú</span>' : ''}</button>`).join('') + '</div>',
   [{ label: 'Cerrar' }, { label: 'Nuevo usuario', cls: 'main', fn: newUserSheet }]);
   $('sheetBody').querySelectorAll('.user').forEach(b => b.addEventListener('click', () => userSheet(users[+b.dataset.i])));
 }
@@ -732,14 +739,218 @@ function userSheet(u) {
   const act = (fn, ok) => async () => { try { await fn(); status(ok, 3000); adminPanel(); } catch (err) { status('Error: ' + esc(err.message), 5000); } };
   const patch = body => api('/rest/v1/profiles?id=eq.' + u.id, { method: 'PATCH', body, prefer: 'return=minimal' });
   listSheet(u.name || u.email, [
-    ...(me ? [] : [{ label: u.approved ? 'Quitar acceso' : 'Dar acceso', icon: u.approved ? '⛔' : '✅', fn: act(() => patch({ approved: !u.approved }), u.approved ? 'Acceso retirado' : 'Acceso concedido ✓') }]),
+    ...(me ? [] : [{ label: u.approved ? 'Suspender' : 'Reactivar', sub: u.approved ? 'No podrá entrar hasta que lo reactives' : 'Vuelve a tener acceso', icon: u.approved ? '⏸' : '▶', fn: act(() => patch({ approved: !u.approved }), u.approved ? 'Usuario suspendido' : 'Usuario reactivado ✓') }]),
     ...(me ? [] : [{ label: u.role === 'admin' ? 'Quitar administrador' : 'Hacer administrador', icon: '★', fn: act(() => patch({ role: u.role === 'admin' ? 'user' : 'admin' }), 'Rol cambiado ✓') }]),
     { label: 'Cambiar nombre', icon: '✎', fn: () => openSheet('Cambiar nombre', `<label for="eName">Nombre</label><input id="eName" type="text" value="${esc(u.name || '')}">`, [
       { label: 'Cancelar', fn: adminPanel }, { label: 'Guardar', cls: 'main', fn: act(() => patch({ name: $('eName').value.trim() }), 'Nombre guardado ✓') }]) },
     { label: 'Poner contraseña nueva', icon: '🔑', fn: () => openSheet('Contraseña nueva', `<p>${esc(u.email)}</p><label for="ePass">Contraseña</label><input id="ePass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres">`, [
       { label: 'Cancelar', fn: adminPanel }, { label: 'Guardar', cls: 'main', fn: act(() => rpc('admin_set_password', { uid: u.id, pw: $('ePass').value }), 'Contraseña cambiada ✓') }]) },
-    ...(me ? [] : [{ label: 'Borrar usuario', icon: '🗑', fn: () => confirmSheet(`¿Borrar a ${u.name || u.email}?`, 'Perderá el acceso y se borrará su cuenta. No se puede deshacer.', 'Borrar', act(() => rpc('admin_delete_user', { uid: u.id }), 'Usuario borrado')) }])
+    ...(me ? [] : [{ label: 'Eliminar usuario', sub: 'Borra la cuenta para siempre', icon: '🗑', fn: () => confirmSheet(`¿Eliminar a ${u.name || u.email}?`, 'Se borra su cuenta y no podrá volver a entrar. No se puede deshacer. Si solo quieres cortarle el acceso un tiempo, usa «Suspender».', 'Eliminar', act(() => rpc('admin_delete_user', { uid: u.id }), 'Usuario eliminado')) }])
   ], [{ label: 'Volver', fn: adminPanel }]);
+}
+
+
+// ------------------------------------------------------------------ navegación: casa, puntos y rutas
+const nav = { on: false, path: [], cum: [], name: '', strict: false, idx: 0, off: false, lastBeep: 0, arrived: false, target: null };
+const navLine = L.polyline([], { color: '#7A2E8E', weight: 6, dashArray: '2 10', lineCap: 'round', interactive: false }).addTo(map);
+let navTargetMarker = null, heading = null, gpsCourse = null, audioCtx = null;
+const toRad = Math.PI / 180;
+function bearing(a, b) {
+  const y = Math.sin((b[1] - a[1]) * toRad) * Math.cos(b[0] * toRad);
+  const x = Math.cos(a[0] * toRad) * Math.sin(b[0] * toRad) - Math.sin(a[0] * toRad) * Math.cos(b[0] * toRad) * Math.cos((b[1] - a[1]) * toRad);
+  return (Math.atan2(y, x) / toRad + 360) % 360;
+}
+// Distancia de p al segmento a-b (metros) y fracción t sobre el segmento
+function segDist(p, a, b) {
+  const k = Math.cos(p[0] * toRad) * 111320, m = 110540;
+  const ax = (a[1] - p[1]) * k, ay = (a[0] - p[0]) * m, bx = (b[1] - p[1]) * k, by = (b[0] - p[0]) * m;
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+  return { d: Math.hypot(ax + t * dx, ay + t * dy), t };
+}
+const fmtDist = m => m < 1000 ? Math.round(m) + ' m' : nf2.format(m / 1000) + ' km';
+
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.25, 0.5].forEach(t => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 1100; o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.4, audioCtx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + t + 0.18);
+      o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.2);
+    });
+  } catch {}
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch {}
+}
+
+// Brújula del móvil (en iPhone hay que pedir permiso)
+let compassOn = false;
+async function startCompass() {
+  if (compassOn) return;
+  try { if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    if (await DeviceOrientationEvent.requestPermission() !== 'granted') return; } } catch { return; }
+  const h = e => {
+    let v = null;
+    if (typeof e.webkitCompassHeading === 'number') v = e.webkitCompassHeading;
+    else if (e.absolute && typeof e.alpha === 'number') v = 360 - e.alpha;
+    if (v != null) { heading = (v + (screen.orientation?.angle || 0) + 360) % 360; drawNav(); }
+  };
+  window.addEventListener('deviceorientationabsolute', h, true);
+  window.addEventListener('deviceorientation', h, true);
+  compassOn = true;
+}
+
+async function fetchRoute(from, to, profile) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 9000);
+  try {
+    const r = await fetch(`https://routing.openstreetmap.de/routed-${profile}/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`, { signal: ctl.signal });
+    const j = await r.json();
+    if (j.code !== 'Ok' || !j.routes?.length) return null;
+    return j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+  } catch { return null; } finally { clearTimeout(t); }
+}
+
+function startNav(path, name, strict, target) {
+  if (!path || path.length < 2) return;
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch {}
+  startCompass(); startWatch(); keepAwakeNav();
+  const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + haversine(path[i - 1], path[i]));
+  Object.assign(nav, { on: true, path, cum, name, strict, idx: 0, off: false, lastBeep: 0, arrived: false, target: target || path[path.length - 1] });
+  navLine.setLatLngs(path);
+  if (navTargetMarker) map.removeLayer(navTargetMarker);
+  navTargetMarker = L.marker(nav.target, { icon: L.divIcon({ className: '', iconSize: [34, 34], html: '<div class="pin big" style="background:#7A2E8E">◎</div>' }), interactive: false }).addTo(map);
+  $('navCard').hidden = false; $('navName').textContent = name;
+  map.fitBounds(path, { padding: [60, 60] });
+  setFollow(true);
+  if (me) navUpdate(); else drawNav();
+}
+function stopNav() {
+  nav.on = false; navLine.setLatLngs([]);
+  if (navTargetMarker) { map.removeLayer(navTargetMarker); navTargetMarker = null; }
+  $('navCard').hidden = true; $('navCard').classList.remove('off');
+  if (!rec.on) { try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; }
+}
+async function keepAwakeNav() { try { if ('wakeLock' in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
+$('navStop').addEventListener('click', () => confirmSheet('¿Terminar la navegación?', nav.name, 'Terminar', stopNav));
+
+let navInfo = { remain: 0, brg: 0 };
+function navUpdate() {
+  if (!nav.on || !me) return;
+  const P = nav.path;
+  // Busca el tramo más cercano (cerca de donde íbamos, o en todo el camino si nos hemos perdido)
+  let best = { d: Infinity, i: nav.idx, t: 0 };
+  const from = Math.max(0, nav.idx - 3), to = Math.min(P.length - 1, nav.idx + 400);
+  const scan = (a, b) => { for (let i = a; i < b; i++) { const r = segDist(me, P[i], P[i + 1]); if (r.d < best.d) best = { d: r.d, i, t: r.t }; } };
+  scan(from, to); if (best.d > 80) scan(0, P.length - 1);
+  nav.idx = best.i;
+  const along = nav.cum[best.i] + best.t * (nav.cum[best.i + 1] - nav.cum[best.i]);
+  const remain = Math.max(0, nav.cum[nav.cum.length - 1] - along) + best.d;
+  // Punto al que apunta la flecha: 30 m más adelante por el camino
+  let aim = P[P.length - 1];
+  for (let i = best.i + 1; i < P.length; i++) if (nav.cum[i] - along >= 30) { aim = P[i]; break; }
+  navInfo = { remain, brg: bearing(me, aim) };
+  // Fuera de ruta
+  const limit = nav.strict ? 40 : Infinity;
+  const off = best.d > limit;
+  if (off && Date.now() - nav.lastBeep > 15000) { beep(); nav.lastBeep = Date.now(); }
+  if (off !== nav.off) { nav.off = off; $('navCard').classList.toggle('off', off); $('navWarn').hidden = !off; if (off) status('Te has salido de la ruta', 4000); }
+  if (off) navInfo.brg = bearing(me, P[Math.min(best.i + 1, P.length - 1)]);
+  // Llegada
+  if (haversine(me, nav.target) < 25 && !nav.arrived) { nav.arrived = true; beep(); status('Has llegado: ' + esc(nav.name) + ' ✓', 6000); }
+  drawNav();
+}
+function drawNav() {
+  if (!nav.on) return;
+  const h = heading ?? gpsCourse;
+  const rot = navInfo.brg - (h ?? 0);
+  $('navArrow').style.transform = `rotate(${rot}deg)`;
+  $('navDist').textContent = fmtDist(navInfo.remain);
+  $('navName').textContent = nav.off ? nav.name : `${nav.name}${h == null ? ' · flecha con el norte arriba' : ''}`;
+}
+
+// Ir a un punto: ruta más rápida si hay cobertura; sin ella, desandar lo grabado o línea recta
+async function goTo(target, name, isHome) {
+  if (!me) { status('Buscando señal GPS… inténtalo en unos segundos', 3500); startWatch(); return; }
+  const go = async profile => {
+    status('Buscando el camino más rápido…');
+    let path = navigator.onLine ? await fetchRoute(me, target, profile) : null, how = 'camino más rápido';
+    if (path) path = [me, ...path, target];
+    else if (isHome && rec.on && rec.pts.length > 1) { path = [me, ...rec.pts.slice().reverse().map(p => [p[0], p[1]])]; how = 'desandando tu recorrido'; }
+    else { path = [me, target]; how = 'en línea recta (sin cobertura)'; }
+    hideStatus();
+    startNav(path, `${name} · ${how}`, how !== 'en línea recta (sin cobertura)', target);
+  };
+  listSheet(`Ir a ${name}`, [
+    { label: 'A pie', sub: 'Por senderos y caminos', icon: '🚶', fn: () => go('foot') },
+    { label: 'En coche / 4x4', sub: 'Por pistas y carreteras', icon: '🚙', fn: () => go('car') }
+  ], [{ label: 'Cancelar' }]);
+}
+function followRoute(r, reverse) {
+  let path = r.segs.flat().map(p => [p[0], p[1]]);
+  if (reverse) path.reverse();
+  startNav(path, (reverse ? '↩ ' : '') + r.name, true);
+}
+
+// Casa
+let home = store.get('home', null);
+let homeMarker = null;
+function drawHome() {
+  if (homeMarker) map.removeLayer(homeMarker);
+  homeMarker = home ? L.marker([home.lat, home.lon], { icon: L.divIcon({ className: '', iconSize: [34, 34],
+    html: '<div class="pin big" style="background:#2F5D46">⌂</div>' }) }).on('click', homeSheet).addTo(map) : null;
+}
+drawHome();
+function setHomeHere() {
+  if (!me) { status('Buscando señal GPS…', 3000); startWatch(); return; }
+  home = { lat: me[0], lon: me[1], t: Date.now() }; store.set('home', home); drawHome();
+  status('Casa marcada aquí ⌂', 3000);
+}
+function homeSheet() {
+  startWatch();
+  if (!home) return openSheet('Volver a casa', '<p>Marca este sitio como «casa» (el coche, el refugio, el inicio de la ruta…). Cuando quieras volver, pulsa otra vez y Senda te guía.</p>',
+    [{ label: 'Cancelar' }, { label: 'Marcar casa aquí', cls: 'main', fn: setHomeHere }]);
+  const d = me ? ' · a ' + fmtDist(haversine(me, [home.lat, home.lon])) : '';
+  listSheet('Casa' + d, [
+    { label: 'Volver a casa', sub: 'Camino más rápido con flecha', icon: '⌂', fn: () => goTo([home.lat, home.lon], 'Casa', true) },
+    { label: 'Mover la casa a mi posición', icon: '⊕', fn: setHomeHere },
+    { label: 'Ver la casa en el mapa', icon: '◎', fn: () => map.setView([home.lat, home.lon], Math.max(map.getZoom(), 15)) },
+    { label: 'Quitar la casa', icon: '✕', fn: () => { home = null; store.set('home', null); drawHome(); } }
+  ]);
+}
+$('bHome').addEventListener('click', homeSheet);
+
+// Puntos: marcar aquí, a mano, e ir a ellos
+function parseCoords(t) {
+  const n = String(t).replace(/,(?=\d)/g, '.').match(/-?\d+(?:\.\d+)?/g);
+  if (!n || n.length < 2) return null;
+  const lat = +n[0], lon = +n[1];
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;
+}
+$('bMark').addEventListener('click', () => { startWatch(); listSheet('Puntos', [
+  { label: 'Marcar punto aquí', sub: 'En tu posición actual', icon: '⊕', fn: () => me ? addPointDialog(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
+  { label: 'Añadir punto con coordenadas', sub: 'Escribe latitud y longitud', icon: '⌖', fn: manualPoint },
+  { label: 'Ir a un punto…', sub: `${points.length} puntos guardados`, icon: '➤', fn: goToList }
+]); });
+function manualPoint() {
+  openSheet('Punto con coordenadas', `<p>Grados decimales, como en Google Maps. Ejemplo: 40.41678, -3.70379</p>
+    <label for="mCoords">Latitud, longitud</label><input id="mCoords" type="text" inputmode="decimal" autocomplete="off" placeholder="40.41678, -3.70379">`, [
+    { label: 'Cancelar' },
+    { label: 'Siguiente', cls: 'main', keep: true, fn: () => {
+      const c = parseCoords($('mCoords').value);
+      if (!c) return status('No entiendo esas coordenadas', 3000);
+      map.setView(c, Math.max(map.getZoom(), 14));
+      addPointDialog(L.latLng(c[0], c[1]));
+    } }
+  ]);
+}
+function goToList() {
+  const items = [];
+  if (home) items.push({ label: 'Casa', icon: '⌂', p: [home.lat, home.lon], home: true });
+  [...points].sort((a, b) => b.time - a.time).forEach(p => items.push({ label: p.title, icon: (USER_CATS[p.cat] || USER_CATS[6]).g, p: [p.lat, p.lon] }));
+  routes.filter(r => r.visible).forEach(r => r.wpts.forEach(w => items.push({ label: w.name || 'Punto de ' + r.name, icon: '⚑', p: [w.lat, w.lon] })));
+  if (!items.length) return alertSheet('Ir a un punto', 'No tienes puntos. Usa «Marcar punto aquí», añádelo con coordenadas o mantén pulsado el mapa.');
+  listSheet('Ir a…', items.map(it => ({ label: it.label, icon: it.icon,
+    sub: me ? 'a ' + fmtDist(haversine(me, it.p)) : '', fn: () => goTo(it.p, it.label, it.home) })));
 }
 
 // ------------------------------------------------------------------ menú
@@ -754,7 +965,8 @@ $('bMenu').addEventListener('click', () => listSheet('Senda', [
   { label: 'Zonas guardadas y espacio', icon: '▤', fn: storageInfo },
   { label: 'Instalar en el móvil', icon: '▣', fn: installHelp },
   { label: 'Ayuda y fuentes de los mapas', icon: '?', fn: () => alertSheet('Cómo usar Senda', HELP) },
-  ...(isAdmin() ? [{ label: 'Administrar usuarios', sub: 'Dar acceso, ver y crear usuarios', icon: '★', fn: adminPanel }] : []),
+  ...(isAdmin() ? [{ label: 'Añadir usuario', sub: 'Darle acceso a alguien nuevo', icon: '＋', fn: () => navigator.onLine ? newUserSheet() : alertSheet('Sin conexión', 'Para añadir usuarios necesitas internet.') },
+    { label: 'Usuarios', sub: 'Ver todos, suspender o eliminar', icon: '★', fn: adminPanel }] : []),
   { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', fn: accountSheet }
 ]));
 function pointsList() {

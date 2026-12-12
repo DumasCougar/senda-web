@@ -21,12 +21,28 @@
 
 <div id="status" hidden></div>
 
+<div id="navCard" class="navcard" hidden>
+  <div class="arrow-wrap"><svg id="navArrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 6 82 88 50 70 18 88Z"/></svg></div>
+  <div class="navtxt">
+    <b id="navDist">—</b>
+    <span id="navName"></span>
+    <span id="navWarn" class="warn" hidden>Fuera de ruta</span>
+  </div>
+  <button id="navStop" aria-label="Terminar navegación">✕</button>
+</div>
+
 <div class="tools">
   <button id="bLayers" class="round" aria-label="Capas del mapa" title="Capas">
     <svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5Zm-7.6 8.2L2 12.4l10 5 10-5-2.4-1.2L12 15l-7.6-3.8Zm0 4.4L2 16.8l10 5 10-5-2.4-1.2L12 19.4l-7.6-3.8Z"/></svg>
   </button>
   <button id="bDownload" class="round" aria-label="Guardar zona sin conexión" title="Guardar zona">
     <svg viewBox="0 0 24 24"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3V3ZM4 18h16v2H4z"/></svg>
+  </button>
+  <button id="bHome" class="round" aria-label="Volver a casa" title="Volver a casa">
+    <svg viewBox="0 0 24 24"><path d="M12 3 2 11.5l1.3 1.5L5 11.6V21h5.5v-6h3v6H19v-9.4l1.7 1.4 1.3-1.5L12 3Z"/></svg>
+  </button>
+  <button id="bMark" class="round" aria-label="Marcar punto o ir a un punto" title="Puntos">
+    <svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z"/></svg>
   </button>
   <button id="bMenu" class="round" aria-label="Menú" title="Menú">
     <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
