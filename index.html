@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Senda</title>
+<meta name="description" content="Rutas a pie y en 4x4 con mapas topográficos del IGN y militares, también sin conexión.">
+<meta name="theme-color" content="#2F5D46">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Senda">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<div id="status" hidden></div>
+
+<div class="tools">
+  <button id="bLayers" class="round" aria-label="Capas del mapa" title="Capas">
+    <svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5Zm-7.6 8.2L2 12.4l10 5 10-5-2.4-1.2L12 15l-7.6-3.8Zm0 4.4L2 16.8l10 5 10-5-2.4-1.2L12 19.4l-7.6-3.8Z"/></svg>
+  </button>
+  <button id="bDownload" class="round" aria-label="Guardar zona sin conexión" title="Guardar zona">
+    <svg viewBox="0 0 24 24"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3V3ZM4 18h16v2H4z"/></svg>
+  </button>
+  <button id="bMenu" class="round" aria-label="Menú" title="Menú">
+    <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+  </button>
+</div>
+
+<button id="bLocate" class="round locate" aria-label="Mi posición" title="Mi posición">
+  <svg viewBox="0 0 24 24"><path d="M11 2h2v3.1A7 7 0 0 1 18.9 11H22v2h-3.1A7 7 0 0 1 13 18.9V22h-2v-3.1A7 7 0 0 1 5.1 13H2v-2h3.1A7 7 0 0 1 11 5.1V2Zm1 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 2.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Z"/></svg>
+</button>
+
+<div class="panel">
+  <div class="stats">
+    <div><b id="sDist">—</b><span>Distancia</span></div>
+    <div><b id="sTime">—</b><span>Tiempo</span></div>
+    <div><b id="sGain">—</b><span>Subida</span></div>
+    <div><b id="sAlt">—</b><span>Altitud</span></div>
+  </div>
+  <button id="bRec" class="rec">● Grabar</button>
+</div>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-card" role="dialog" aria-modal="true">
+    <h2 id="sheetTitle"></h2>
+    <div id="sheetBody"></div>
+    <div id="sheetActions" class="actions"></div>
+  </div>
+</div>
+
+<input id="fileGpx" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden>
+
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

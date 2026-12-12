@@ -1,0 +1,664 @@
+/* Senda · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
+(() => {
+'use strict';
+
+// ------------------------------------------------------------------ utilidades
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf1 = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('senda.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('senda.' + k, JSON.stringify(v)); } catch {} }
+};
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function haversine(a, b) {
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const coords = (lat, lon) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+
+// Pequeño almacén clave-valor sobre Cache Storage (funciona en Safari y Chrome)
+const DATA = 'senda-data', TILES = 'senda-tiles';
+const kv = {
+  key: k => new Request(location.origin + '/__senda__/' + encodeURIComponent(k)),
+  async set(k, v) { const c = await caches.open(DATA); await c.put(kv.key(k), new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } })); },
+  async get(k) { const c = await caches.open(DATA); const r = await c.match(kv.key(k)); return r ? r.json() : null; },
+  async del(k) { const c = await caches.open(DATA); await c.delete(kv.key(k)); },
+  async keys(prefix) {
+    const c = await caches.open(DATA);
+    return (await c.keys()).map(r => decodeURIComponent(r.url.split('/__senda__/')[1] || '')).filter(k => k.startsWith(prefix));
+  }
+};
+
+// ------------------------------------------------------------------ capas
+const ign = (svc, layer) => (z, x, y) =>
+  `https://www.ign.es/wmts/${svc}?layer=${layer}&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image/jpeg&TileMatrix=${z}&TileCol=${x}&TileRow=${y}`;
+
+const MIL_SHEETS = [
+  { id: 'mejor', name: 'Lo más detallado disponible', layers: ['ceget_M682', 'CEGET_M7815', 'CEGET_M7814', 'ceget_P713'] },
+  { id: 'P713', name: 'Serie P713 · 1:50.000', layers: ['ceget_P713'] },
+  { id: 'M7814', name: 'Serie M7814 · 1:50.000', layers: ['CEGET_M7814'] },
+  { id: 'M7815', name: 'Serie M7815 · 1:50.000', layers: ['CEGET_M7815'] },
+  { id: 'M682', name: 'Serie M682 · 1:100.000', layers: ['ceget_M682'] },
+  { id: '1M', name: 'Mapa de España 1:1.000.000', layers: ['CEGET_1M'] }
+];
+const W = 20037508.342789244;
+function militaryUrl(sheetId) {
+  const s = MIL_SHEETS.find(m => m.id === sheetId) || MIL_SHEETS[0];
+  const layers = s.layers.join(','), styles = ','.repeat(s.layers.length - 1);
+  return (z, x, y) => {
+    const size = 2 * W / 2 ** z, minx = -W + x * size, maxy = W - y * size;
+    return `https://wms-defensa.idee.es/mapas?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layers}&STYLES=${styles}` +
+      `&CRS=EPSG:3857&BBOX=${minx},${maxy - size},${minx + size},${maxy}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=TRUE`;
+  };
+}
+
+const BASES = {
+  topo: { name: 'Topográfico IGN', sub: 'Mapa Topográfico Nacional 1:25.000', url: ign('mapa-raster', 'MTN'), max: 17,
+    attr: '© <a href="https://www.ign.es">IGN/CNIG</a> CC BY 4.0' },
+  base: { name: 'Mapa base IGN', sub: 'Pistas, caminos y poblaciones', url: ign('ign-base', 'IGNBaseTodo'), max: 19,
+    attr: '© <a href="https://www.ign.es">IGN/CNIG</a> CC BY 4.0' },
+  orto: { name: 'Ortofoto PNOA', sub: 'Vista aérea', url: ign('pnoa-ma', 'OI.OrthoimageCoverage'), max: 19,
+    attr: '© <a href="https://www.ign.es">IGN/CNIG</a> · PNOA CC BY 4.0' },
+  militar: { name: 'Militar', sub: 'Centro Geográfico del Ejército', url: null, max: 16,
+    attr: '© Ministerio de Defensa · CEGET' }
+};
+const TRAILS = { url: (z, x, y) => `https://tile.waymarkedtrails.org/hiking/${z}/${x}/${y}.png`, max: 17,
+  attr: 'Rutas © <a href="https://hiking.waymarkedtrails.org">waymarkedtrails.org</a> · © OpenStreetMap' };
+
+async function tileFromCache(url) {
+  try { const c = await caches.open(TILES); const r = await c.match(url); return r ? await r.blob() : null; } catch { return null; }
+}
+
+// Capa de teselas que primero mira en las zonas guardadas
+const OfflineLayer = L.TileLayer.extend({
+  initialize(urlFn, opts) { this._fn = urlFn; L.TileLayer.prototype.initialize.call(this, '', opts); },
+  getTileUrl(c) { return this._fn(c.z, c.x, c.y); },
+  createTile(coords, done) {
+    const img = document.createElement('img');
+    img.alt = ''; img.setAttribute('role', 'presentation');
+    const url = this.getTileUrl(coords);
+    tileFromCache(url).then(blob => {
+      img.onload = () => { if (blob) URL.revokeObjectURL(img.src); done(null, img); };
+      img.onerror = e => done(e, img);
+      img.src = blob ? URL.createObjectURL(blob) : url;
+    });
+    return img;
+  }
+});
+
+// ------------------------------------------------------------------ mapa
+const view = store.get('view', { lat: 40.2, lon: -3.7, z: 6 });
+const map = L.map('map', { zoomControl: false, attributionControl: true, maxZoom: 19, minZoom: 5, tap: true })
+  .setView([view.lat, view.lon], view.z);
+map.attributionControl.setPrefix(false);
+L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+map.on('moveend', () => {
+  const c = map.getCenter();
+  store.set('view', { lat: c.lat, lon: c.lng, z: map.getZoom() });
+  refreshPois();
+});
+
+let baseKey = store.get('layer', 'topo');
+let milSheet = store.get('milSheet', 'mejor');
+let baseLayer = null, trailsLayer = null;
+
+function baseDef(key) {
+  const b = BASES[key] || BASES.topo;
+  return { ...b, url: key === 'militar' ? militaryUrl(milSheet) : b.url };
+}
+function setBase(key) {
+  baseKey = key; store.set('layer', key);
+  if (baseLayer) map.removeLayer(baseLayer);
+  const d = baseDef(key);
+  baseLayer = new OfflineLayer(d.url, { maxNativeZoom: d.max, maxZoom: 19, attribution: d.attr, crossOrigin: true }).addTo(map);
+  baseLayer.bringToBack();
+}
+function setTrails(on) {
+  store.set('trails', on);
+  if (trailsLayer) { map.removeLayer(trailsLayer); trailsLayer = null; }
+  if (on) trailsLayer = new OfflineLayer(TRAILS.url, { maxNativeZoom: TRAILS.max, maxZoom: 19, attribution: TRAILS.attr, opacity: 0.9 }).addTo(map);
+}
+setBase(baseKey);
+setTrails(store.get('trails', true));
+
+// ------------------------------------------------------------------ hojas (diálogos)
+const sheet = $('sheet');
+function openSheet(title, bodyHtml, actions = []) {
+  $('sheetTitle').textContent = title;
+  $('sheetBody').innerHTML = bodyHtml;
+  const act = $('sheetActions'); act.innerHTML = '';
+  actions.forEach(a => {
+    const b = document.createElement('button');
+    b.textContent = a.label; if (a.cls) b.className = a.cls;
+    b.addEventListener('click', () => { if (a.keep !== true) closeSheet(); a.fn && a.fn(); });
+    act.appendChild(b);
+  });
+  sheet.hidden = false;
+  const f = sheet.querySelector('input,textarea,select,.list button,.actions button'); if (f) setTimeout(() => f.focus(), 50);
+}
+function closeSheet() { sheet.hidden = true; }
+sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+function listSheet(title, items, extraActions = [{ label: 'Cerrar' }]) {
+  openSheet(title, '<div class="list">' + items.map((it, i) =>
+    `<button data-i="${i}" class="${it.sel ? 'sel' : ''}">${it.icon ? `<span>${it.icon}</span>` : ''}<span>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`
+  ).join('') + '</div>', extraActions);
+  $('sheetBody').querySelectorAll('.list button').forEach(b => b.addEventListener('click', () => {
+    const it = items[+b.dataset.i]; if (!it.keep) closeSheet(); it.fn && it.fn();
+  }));
+}
+const alertSheet = (title, msg) => openSheet(title, `<p>${esc(msg)}</p>`, [{ label: 'Vale', cls: 'main' }]);
+const confirmSheet = (title, msg, okLabel, fn) => openSheet(title, `<p>${esc(msg)}</p>`, [{ label: 'Cancelar' }, { label: okLabel, cls: 'main danger', fn }]);
+
+let statusTimer = 0;
+function status(html, ms) {
+  const s = $('status'); s.innerHTML = html; s.hidden = false;
+  clearTimeout(statusTimer); if (ms) statusTimer = setTimeout(() => { s.hidden = true; }, ms);
+}
+const hideStatus = () => { $('status').hidden = true; };
+
+// ------------------------------------------------------------------ capas: diálogo
+$('bLayers').addEventListener('click', () => {
+  const trails = store.get('trails', true), pois = store.get('pois', true);
+  listSheet('Mapa', [
+    ...Object.entries(BASES).map(([k, b]) => ({
+      label: b.name, sub: k === 'militar' ? (MIL_SHEETS.find(m => m.id === milSheet) || MIL_SHEETS[0]).name : b.sub,
+      icon: k === baseKey ? '●' : '○', sel: k === baseKey, fn: () => setBase(k)
+    })),
+    { label: 'Rutas señalizadas GR / PR / SL', icon: trails ? '☑' : '☐', fn: () => setTrails(!trails) },
+    { label: 'Alojamiento, refugios y sitios emblemáticos', icon: pois ? '☑' : '☐', fn: () => { store.set('pois', !pois); refreshPois(); } },
+    { label: 'Elegir hoja del mapa militar…', icon: '⚙', fn: chooseMilitary }
+  ]);
+});
+function chooseMilitary() {
+  listSheet('Mapa militar', MIL_SHEETS.map(m => ({
+    label: m.name, sub: m.id === 'mejor' ? 'Junta las series 1:50.000 y rellena con la 1:100.000' : '',
+    icon: m.id === milSheet ? '●' : '○', sel: m.id === milSheet,
+    fn: () => { milSheet = m.id; store.set('milSheet', m.id); setBase('militar'); }
+  })));
+}
+
+// ------------------------------------------------------------------ descarga de zonas
+const MAX_TILES = 12000;
+function tilesFor(bounds, z) {
+  const n = 2 ** z, rad = Math.PI / 180;
+  const tx = lon => Math.floor((lon + 180) / 360 * n);
+  const ty = lat => Math.floor((1 - Math.log(Math.tan(lat * rad) + 1 / Math.cos(lat * rad)) / Math.PI) / 2 * n);
+  const x0 = tx(bounds.getWest()), x1 = tx(bounds.getEast()), y0 = ty(bounds.getNorth()), y1 = ty(bounds.getSouth());
+  const out = [];
+  for (let x = Math.max(0, x0); x <= Math.min(n - 1, x1); x++) for (let y = Math.max(0, y0); y <= Math.min(n - 1, y1); y++) out.push([z, x, y]);
+  return out;
+}
+let downloading = false;
+$('bDownload').addEventListener('click', () => {
+  if (downloading) { status('Ya hay una descarga en marcha', 2500); return; }
+  const b = map.getBounds(), z = map.getZoom(), zMin = Math.max(6, z - 3), d = baseDef(baseKey);
+  const levels = [...new Set([15, 16, 17].map(l => Math.min(l, d.max)))].filter(l => l >= zMin);
+  if (!levels.length) { status('Aleja un poco el mapa para descargar', 3000); return; }
+  const count = zMax => { let n = 0; for (let zz = zMin; zz <= zMax; zz++) n += tilesFor(b, zz).length; return n; };
+  const names = { 15: 'Normal', 16: 'Detallado', 17: 'Máximo detalle' };
+  listSheet('Guardar esta zona sin conexión', levels.map(l => {
+    const n = count(l);
+    return {
+      label: `${names[l] || 'Zoom ' + l} · ${n.toLocaleString('es-ES')} teselas`,
+      sub: n > MAX_TILES ? 'Zona demasiado grande: acerca el mapa' : `Unos ${Math.max(1, Math.round(n * 22 / 1024))} MB · ${d.name}${store.get('trails', true) ? ' + rutas' : ''}${store.get('pois', true) ? ' + sitios' : ''}`,
+      fn: () => n > MAX_TILES
+        ? alertSheet('Zona demasiado grande', 'Acerca el mapa a la zona de la excursión o elige menos detalle. Los servicios públicos de mapas piden no hacer descargas masivas.')
+        : startDownload(b, zMin, l)
+    };
+  }), [{ label: 'Cancelar' }]);
+});
+
+async function downloadTiles(urlFn, bounds, zMin, zMax, label) {
+  const list = [];
+  for (let z = zMin; z <= zMax; z++) tilesFor(bounds, z).forEach(t => list.push(urlFn(...t)));
+  const cache = await caches.open(TILES);
+  let done = 0, failed = 0, i = 0;
+  const draw = () => status(`${label}: ${done.toLocaleString('es-ES')} / ${list.length.toLocaleString('es-ES')}<div class="bar"><i style="width:${(done / list.length * 100).toFixed(1)}%"></i></div>`);
+  draw();
+  async function worker() {
+    while (i < list.length) {
+      const url = list[i++];
+      try {
+        if (!(await cache.match(url))) {
+          const r = await fetch(url, { mode: 'cors' });
+          if (r.ok) await cache.put(url, r); else failed++;
+        }
+      } catch { failed++; }
+      done++; if (done % 10 === 0 || done === list.length) draw();
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return failed;
+}
+
+async function startDownload(bounds, zMin, zMax) {
+  downloading = true;
+  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch {}
+  let failed = 0, poiMsg = '';
+  try {
+    failed += await downloadTiles(baseDef(baseKey).url, bounds, zMin, zMax, 'Mapa');
+    if (store.get('trails', true)) failed += await downloadTiles(TRAILS.url, bounds, zMin, Math.min(zMax, 16), 'Rutas señalizadas');
+    if (store.get('pois', true)) {
+      status('Sitios: alojamiento, refugios, emblemáticos…');
+      try {
+        const list = await fetchPois(bounds);
+        await kv.set('pois/' + Date.now(), list);
+        await loadPois();
+        poiMsg = ` · ${list.length} sitios de interés`;
+      } catch { poiMsg = ' · no se pudieron bajar los sitios (reinténtalo con mejor cobertura)'; }
+    }
+    const zones = store.get('zones', []);
+    zones.push({ t: Date.now(), layer: baseDef(baseKey).name, b: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], z: [zMin, zMax] });
+    store.set('zones', zones);
+    status(`Zona guardada para usar sin conexión ✓${poiMsg}${failed ? ` · ${failed} teselas fallaron` : ''}`, 7000);
+  } catch (e) {
+    status('No se pudo terminar la descarga: ' + esc(e.message || e), 7000);
+  }
+  downloading = false;
+}
+
+// ------------------------------------------------------------------ sitios de interés (OpenStreetMap)
+const POI_STYLE = {
+  REFUGIO: { c: '#C8643B', g: '⌂', l: 'Refugio' }, ALOJ: { c: '#7A4E9E', g: 'H', l: 'Alojamiento' },
+  EMBL: { c: '#B07A10', g: '★', l: 'Sitio emblemático' }, CIMA: { c: '#6B4B3A', g: '▲', l: 'Cima' },
+  AGUA: { c: '#2479C9', g: '≈', l: 'Agua' }, WPT: { c: '#1E5AA8', g: '⚑', l: 'Punto de la ruta' }
+};
+function categorize(t) {
+  const tu = t.tourism, h = t.historic, n = t.natural;
+  if (tu === 'alpine_hut') return ['REFUGIO', 'Refugio de montaña'];
+  if (tu === 'wilderness_hut') return ['REFUGIO', 'Refugio libre'];
+  if (t.amenity === 'shelter') return ['REFUGIO', 'Refugio / abrigo'];
+  const aloj = { hotel: 'Hotel', hostel: 'Albergue', guest_house: 'Casa rural / pensión', motel: 'Motel', apartment: 'Apartamento turístico', chalet: 'Casa rural', camp_site: 'Camping', caravan_site: 'Área de autocaravanas' };
+  if (aloj[tu]) return ['ALOJ', aloj[tu]];
+  if (tu === 'viewpoint') return ['EMBL', 'Mirador'];
+  const hist = { castle: 'Castillo', fort: 'Fortaleza', monument: 'Monumento', ruins: 'Ruinas', archaeological_site: 'Yacimiento arqueológico', monastery: 'Monasterio', tower: 'Torre', aqueduct: 'Acueducto' };
+  if (hist[h]) return ['EMBL', hist[h]];
+  if (n === 'waterfall' || t.waterway === 'waterfall') return ['EMBL', 'Cascada'];
+  if (n === 'cave_entrance') return ['EMBL', 'Cueva'];
+  if (tu === 'attraction') return ['EMBL', 'Lugar de interés'];
+  if (n === 'peak') return ['CIMA', 'Cima'];
+  if (n === 'spring') return ['AGUA', 'Fuente'];
+  if (t.amenity === 'drinking_water') return ['AGUA', 'Agua potable'];
+  return null;
+}
+async function fetchPois(b) {
+  const bb = `${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`;
+  const q = `[out:json][timeout:120];(` +
+    `nwr["tourism"~"^(hotel|hostel|guest_house|motel|apartment|chalet|camp_site|caravan_site|alpine_hut|wilderness_hut)$"](${bb});` +
+    `nwr["amenity"="shelter"]["shelter_type"!="public_transport"](${bb});` +
+    `nwr["tourism"~"^(viewpoint|attraction)$"](${bb});` +
+    `nwr["historic"~"^(castle|monument|ruins|archaeological_site|monastery|tower|aqueduct|fort)$"]["name"](${bb});` +
+    `nwr["natural"~"^(waterfall|cave_entrance)$"](${bb});nwr["waterway"="waterfall"](${bb});` +
+    `node["natural"="peak"]["name"](${bb});node["natural"="spring"](${bb});node["amenity"="drinking_water"](${bb});` +
+    `);out center tags;`;
+  const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  if (!r.ok) throw new Error('Overpass ' + r.status);
+  const j = await r.json(), out = [];
+  for (const e of j.elements || []) {
+    const t = e.tags || {}, cat = categorize(t);
+    const lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+    if (!cat || lat == null) continue;
+    const extra = [t.ele && t.ele + ' m', t.phone && 'Tel. ' + t.phone, t.website, t.description].filter(Boolean).join('\n');
+    out.push({ id: e.type + e.id, lat, lon, n: t.name || cat[1], c: cat[0], t: cat[1], x: extra });
+  }
+  return out;
+}
+
+let allPois = [];
+const poiLayer = L.layerGroup().addTo(map);
+const pinIcon = (st, big) => L.divIcon({ className: '', iconSize: big ? [34, 34] : [30, 30],
+  html: `<div class="pin${big ? ' big' : ''}" style="background:${st.c}">${st.g}</div>` });
+async function loadPois() {
+  const seen = new Set(), out = [];
+  const keys = (await kv.keys('pois/')).sort().reverse();
+  for (const k of keys) for (const p of (await kv.get(k)) || []) if (!seen.has(p.id)) { seen.add(p.id); out.push(p); }
+  const order = ['REFUGIO', 'ALOJ', 'AGUA', 'EMBL', 'CIMA'];
+  allPois = out.sort((a, b) => order.indexOf(a.c) - order.indexOf(b.c));
+  refreshPois();
+}
+function refreshPois() {
+  poiLayer.clearLayers();
+  if (!store.get('pois', true) || map.getZoom() < 12) return;
+  const b = map.getBounds(); let n = 0;
+  for (const p of allPois) {
+    if (n >= 350) break;
+    if (!b.contains([p.lat, p.lon])) continue;
+    L.marker([p.lat, p.lon], { icon: pinIcon(POI_STYLE[p.c] || POI_STYLE.EMBL), keyboard: false })
+      .on('click', () => poiDialog(p)).addTo(poiLayer);
+    n++;
+  }
+}
+function poiDialog(p) {
+  openSheet(p.n, `<p>${esc(p.t)}</p>${p.x ? `<p>${esc(p.x)}</p>` : ''}<p><small>${coords(p.lat, p.lon)}</small></p>`, [
+    { label: 'Guardar como punto', fn: () => { points.push({ id: uid(), lat: p.lat, lon: p.lon, title: p.n, note: p.t, cat: 6, time: Date.now() }); savePoints(); } },
+    { label: 'Cerrar', cls: 'main' }
+  ]);
+}
+
+// ------------------------------------------------------------------ puntos del usuario
+const USER_CATS = [
+  { c: '#2479C9', g: '≈', l: 'Fuente / agua' }, { c: '#D23B2F', g: '!', l: 'Paso difícil' },
+  { c: '#B07A10', g: '◉', l: 'Mirador' }, { c: '#3B6E4F', g: 'P', l: 'Aparcamiento 4x4' },
+  { c: '#8E1F1F', g: '⚠', l: 'Peligro' }, { c: '#5B7F2A', g: '△', l: 'Zona de acampada' },
+  { c: '#2F5D46', g: '●', l: 'Otro' }
+];
+let points = store.get('points', []);
+const pointLayer = L.layerGroup().addTo(map);
+function savePoints() { store.set('points', points); drawPoints(); }
+function drawPoints() {
+  pointLayer.clearLayers();
+  points.forEach(p => L.marker([p.lat, p.lon], { icon: pinIcon(USER_CATS[p.cat] || USER_CATS[6], true), keyboard: false })
+    .on('click', () => pointDialog(p)).addTo(pointLayer));
+}
+drawPoints();
+map.on('contextmenu', e => addPointDialog(e.latlng));
+function addPointDialog(ll) {
+  openSheet('Marcar punto', `
+    <label for="pCat">Tipo</label>
+    <select id="pCat">${USER_CATS.map((c, i) => `<option value="${i}">${c.l}</option>`).join('')}</select>
+    <label for="pTitle">Nombre (opcional)</label><input id="pTitle" type="text" autocomplete="off">
+    <label for="pNote">Nota</label><textarea id="pNote" placeholder="Estado del camino, si hay agua…"></textarea>`, [
+    { label: 'Cancelar' },
+    { label: 'Guardar', cls: 'main', fn: () => {
+      const cat = +$('pCat').value;
+      points.push({ id: uid(), lat: ll.lat, lon: ll.lng, title: $('pTitle').value.trim() || USER_CATS[cat].l, note: $('pNote').value.trim(), cat, time: Date.now() });
+      savePoints();
+    } }
+  ]);
+}
+function pointDialog(p) {
+  openSheet(p.title, `<p>${esc((USER_CATS[p.cat] || USER_CATS[6]).l)}</p>${p.note ? `<p>${esc(p.note)}</p>` : ''}<p><small>${coords(p.lat, p.lon)}</small></p>`, [
+    { label: 'Borrar', cls: 'danger', fn: () => { points = points.filter(q => q.id !== p.id); savePoints(); } },
+    { label: 'Cerrar', cls: 'main' }
+  ]);
+}
+
+// ------------------------------------------------------------------ GPX
+function parseGpx(text, fallback) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('El archivo no es un GPX válido');
+  const byTag = (el, t) => [...el.getElementsByTagNameNS('*', t)];
+  const pt = el => { const e = parseFloat(byTag(el, 'ele')[0]?.textContent); return [+el.getAttribute('lat'), +el.getAttribute('lon'), isNaN(e) ? null : e]; };
+  const segs = [];
+  byTag(doc, 'trkseg').forEach(s => segs.push(byTag(s, 'trkpt').map(pt)));
+  byTag(doc, 'rte').forEach(r => segs.push(byTag(r, 'rtept').map(pt)));
+  const wpts = byTag(doc, 'wpt').map(w => ({ lat: +w.getAttribute('lat'), lon: +w.getAttribute('lon'),
+    name: byTag(w, 'name')[0]?.textContent?.trim() || '', desc: (byTag(w, 'desc')[0] || byTag(w, 'cmt')[0])?.textContent?.trim() || '' }));
+  const nameEl = byTag(doc, 'metadata').flatMap(m => byTag(m, 'name'))[0] || byTag(doc, 'trk').flatMap(t => [...t.children].filter(c => c.localName === 'name'))[0];
+  return { name: nameEl?.textContent?.trim() || fallback, segs: segs.filter(s => s.length), wpts };
+}
+function gpxXml(name, segs, wpts) {
+  const x = s => esc(s);
+  let o = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Senda" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${x(name)}</name></metadata>\n`;
+  for (const w of wpts) o += `<wpt lat="${w.lat}" lon="${w.lon}"><name>${x(w.name)}</name>${w.desc ? `<desc>${x(w.desc)}</desc>` : ''}</wpt>\n`;
+  if (segs.length) {
+    o += `<trk><name>${x(name)}</name>\n`;
+    for (const s of segs) {
+      o += '<trkseg>\n';
+      for (const p of s) o += `<trkpt lat="${p[0]}" lon="${p[1]}">${p[2] != null ? `<ele>${p[2].toFixed(1)}</ele>` : ''}${p[3] ? `<time>${new Date(p[3]).toISOString()}</time>` : ''}</trkpt>\n`;
+      o += '</trkseg>\n';
+    }
+    o += '</trk>\n';
+  }
+  return o + '</gpx>\n';
+}
+function stats(r) {
+  let d = 0, up = 0, down = 0;
+  for (const s of r.segs) {
+    let ref = null;
+    for (let i = 0; i < s.length; i++) {
+      if (i) d += haversine(s[i - 1], s[i]);
+      const e = s[i][2]; if (e == null) continue;
+      if (ref == null) ref = e; else if (e - ref > 5) { up += e - ref; ref = e; } else if (ref - e > 5) { down += ref - e; ref = e; }
+    }
+  }
+  return { d, up, down };
+}
+async function shareGpx(name, xml) {
+  const file = new File([xml], name.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '.gpx', { type: 'application/gpx+xml' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+// Rutas cargadas y recorridos grabados: guardados como route/<id>
+let routes = [];
+const routeLayer = L.layerGroup().addTo(map);
+async function loadRoutes() {
+  routes = [];
+  for (const k of await kv.keys('route/')) { const r = await kv.get(k); if (r) routes.push(r); }
+  routes.sort((a, b) => b.time - a.time);
+  drawRoutes();
+}
+async function saveRoute(r) { await kv.set('route/' + r.id, r); const i = routes.findIndex(x => x.id === r.id); if (i >= 0) routes[i] = r; else routes.unshift(r); drawRoutes(); }
+async function deleteRoute(r) { await kv.del('route/' + r.id); routes = routes.filter(x => x.id !== r.id); drawRoutes(); }
+function drawRoutes() {
+  routeLayer.clearLayers();
+  for (const r of routes) {
+    if (!r.visible) continue;
+    const color = r.kind === 'track' ? '#9C4A27' : '#1E5AA8';
+    for (const s of r.segs) if (s.length > 1) {
+      L.polyline(s.map(p => [p[0], p[1]]), { color: '#fff', weight: 8, opacity: 0.8, interactive: false }).addTo(routeLayer);
+      L.polyline(s.map(p => [p[0], p[1]]), { color, weight: 5 }).on('click', () => routeInfo(r)).addTo(routeLayer);
+    }
+    for (const w of r.wpts) L.marker([w.lat, w.lon], { icon: pinIcon(POI_STYLE.WPT), keyboard: false })
+      .on('click', () => alertSheet(w.name || 'Punto de la ruta', [w.desc, coords(w.lat, w.lon)].filter(Boolean).join('\n\n'))).addTo(routeLayer);
+  }
+}
+function fitRoute(r) {
+  const ll = r.segs.flat().map(p => [p[0], p[1]]).concat(r.wpts.map(w => [w.lat, w.lon]));
+  if (ll.length === 1) map.setView(ll[0], 15); else if (ll.length) map.fitBounds(ll, { padding: [40, 40] });
+}
+function routeInfo(r) {
+  const s = stats(r);
+  openSheet(r.name, `<p>Distancia: ${nf2.format(s.d / 1000)} km\nSubida: ${Math.round(s.up)} m · Bajada: ${Math.round(s.down)} m\nPuntos marcados: ${r.wpts.length}</p>`, [
+    { label: r.visible ? 'Ocultar' : 'Mostrar', fn: () => { r.visible = !r.visible; saveRoute(r); } },
+    { label: 'Compartir GPX', fn: () => shareGpx(r.name, gpxXml(r.name, r.segs, r.wpts)) },
+    { label: 'Borrar', cls: 'danger', fn: () => confirmSheet(`¿Borrar «${r.name}»?`, 'Se eliminará de este dispositivo y no se puede deshacer.', 'Borrar', () => deleteRoute(r)) },
+    { label: 'Cerrar', cls: 'main' }
+  ]);
+}
+function library(kind) {
+  const list = routes.filter(r => r.kind === kind);
+  if (!list.length) return alertSheet(kind === 'route' ? 'Mis rutas' : 'Mis recorridos',
+    kind === 'route' ? 'Aún no has cargado rutas. Usa «Importar ruta GPX».' : 'Aún no has grabado recorridos. Pulsa «● Grabar» al empezar a caminar.');
+  listSheet(kind === 'route' ? 'Mis rutas' : 'Mis recorridos', list.map(r => ({
+    label: r.name, sub: `${nf1.format(stats(r).d / 1000)} km${r.visible ? ' · en el mapa' : ''}`, icon: r.visible ? '◉' : '○',
+    fn: () => { r.visible = true; saveRoute(r); fitRoute(r); routeInfo(r); }
+  })));
+}
+$('fileGpx').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const g = parseGpx(await f.text(), f.name.replace(/\.gpx$/i, ''));
+    if (!g.segs.some(s => s.length > 1) && !g.wpts.length) throw new Error('El archivo no tiene recorrido ni puntos');
+    const r = { id: uid(), kind: 'route', name: g.name, segs: g.segs, wpts: g.wpts, visible: true, time: Date.now() };
+    await saveRoute(r); fitRoute(r);
+    status(`Ruta cargada: ${esc(r.name)} (${nf1.format(stats(r).d / 1000)} km)`, 4000);
+  } catch (err) { alertSheet('No se pudo abrir', err.message || String(err)); }
+});
+
+// ------------------------------------------------------------------ posición y grabación
+let me = null, meMarker = null, accCircle = null, follow = false, watchId = null;
+const rec = store.get('rec', null) || { on: false, pts: [], start: 0, dist: 0, gain: 0, ref: null, alt: null };
+const trackLine = L.polyline([], { color: '#C8643B', weight: 6, lineCap: 'round' }).addTo(map);
+let wakeLock = null, ticker = 0, lastSave = 0;
+
+function startWatch() {
+  if (watchId != null || !navigator.geolocation) return;
+  watchId = navigator.geolocation.watchPosition(onPos, err => {
+    if (err.code === 1) alertSheet('Sin permiso de ubicación', 'Permite la ubicación para este sitio en los ajustes del navegador para ver tu posición y grabar recorridos.');
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
+}
+function onPos(p) {
+  const c = p.coords;
+  me = [c.latitude, c.longitude];
+  if (!meMarker) {
+    accCircle = L.circle(me, { radius: c.accuracy, color: '#1e6fd9', weight: 1, fillOpacity: 0.08, interactive: false }).addTo(map);
+    meMarker = L.marker(me, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
+  } else { meMarker.setLatLng(me); accCircle.setLatLng(me).setRadius(c.accuracy); }
+  if (follow) map.panTo(me, { animate: true });
+  if (c.altitude != null && !rec.on) $('sAlt').textContent = Math.round(c.altitude) + ' m';
+  if (rec.on) addPoint(c, p.timestamp);
+}
+function addPoint(c, t) {
+  if (c.accuracy > 35) return;
+  const pt = [c.latitude, c.longitude, c.altitude ?? null, t];
+  const last = rec.pts[rec.pts.length - 1];
+  if (last) { const d = haversine(last, pt); if (d < 4) return; rec.dist += d; }
+  if (pt[2] != null) {
+    rec.alt = pt[2];
+    if (rec.ref == null) rec.ref = pt[2];
+    else if (pt[2] - rec.ref > 6) { rec.gain += pt[2] - rec.ref; rec.ref = pt[2]; }
+    else if (rec.ref - pt[2] > 6) rec.ref = pt[2];
+  }
+  rec.pts.push(pt);
+  trackLine.addLatLng([pt[0], pt[1]]);
+  if (Date.now() - lastSave > 10000) { store.set('rec', rec); lastSave = Date.now(); }
+  drawStats();
+}
+function setFollow(on) { follow = on; $('bLocate').classList.toggle('follow', on); }
+map.on('dragstart', () => setFollow(false));
+$('bLocate').addEventListener('click', () => {
+  startWatch();
+  if (!me) { status('Buscando señal GPS…', 3000); setFollow(true); return; }
+  if (map.getZoom() < 14) map.setView(me, 15); else map.panTo(me);
+  setFollow(true);
+});
+
+const fmtTime = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+function drawStats() {
+  const b = $('bRec');
+  if (rec.on) {
+    $('sDist').textContent = nf2.format(rec.dist / 1000) + ' km';
+    $('sTime').textContent = fmtTime(Date.now() - rec.start);
+    $('sGain').textContent = Math.round(rec.gain) + ' m';
+    $('sAlt').textContent = rec.alt == null ? '—' : Math.round(rec.alt) + ' m';
+    b.textContent = '■ Parar'; b.classList.add('on');
+  } else {
+    $('sDist').textContent = $('sTime').textContent = $('sGain').textContent = '—';
+    b.textContent = '● Grabar'; b.classList.remove('on');
+  }
+}
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && rec.on && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); else store.set('rec', rec); });
+
+function startRec() {
+  Object.assign(rec, { on: true, pts: [], start: Date.now(), dist: 0, gain: 0, ref: null, alt: null });
+  trackLine.setLatLngs([]);
+  store.set('rec', rec);
+  startWatch(); setFollow(true); keepAwake();
+  clearInterval(ticker); ticker = setInterval(drawStats, 1000);
+  drawStats();
+  status('Grabando. Deja la pantalla encendida mientras caminas.', 4000);
+}
+function defaultName(t) {
+  return 'Recorrido ' + new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+function stopDialog() {
+  openSheet('Terminar recorrido', `<p>${nf2.format(rec.dist / 1000)} km · ${fmtTime(Date.now() - rec.start)}</p>
+    <label for="rName">Nombre</label><input id="rName" type="text" value="${esc(defaultName(rec.start))}">`, [
+    { label: 'Descartar', cls: 'danger', fn: () => confirmSheet('¿Descartar el recorrido?', 'Se perderá lo grabado.', 'Descartar', () => finishRec(null)) },
+    { label: 'Seguir grabando' },
+    { label: 'Guardar', cls: 'main', fn: () => finishRec($('rName').value.trim() || defaultName(rec.start)) }
+  ]);
+}
+async function finishRec(name) {
+  const pts = rec.pts.slice();
+  rec.on = false; rec.pts = [];
+  store.set('rec', null);
+  clearInterval(ticker);
+  try { wakeLock && (await wakeLock.release()); } catch {}
+  wakeLock = null;
+  trackLine.setLatLngs([]);
+  drawStats();
+  if (name == null) return;
+  if (pts.length < 2) { status('Recorrido demasiado corto: no se ha guardado', 4000); return; }
+  await saveRoute({ id: uid(), kind: 'track', name, segs: [pts], wpts: [], visible: true, time: Date.now() });
+  status('Recorrido guardado ✓', 3000);
+}
+$('bRec').addEventListener('click', () => rec.on ? stopDialog() : startRec());
+
+// Si se cerró la app en mitad de una grabación, se continúa
+if (rec.on) {
+  trackLine.setLatLngs(rec.pts.map(p => [p[0], p[1]]));
+  startWatch(); keepAwake();
+  ticker = setInterval(drawStats, 1000);
+  status('Continúa la grabación que tenías en marcha', 4000);
+}
+drawStats();
+
+// ------------------------------------------------------------------ menú
+$('bMenu').addEventListener('click', () => listSheet('Senda', [
+  { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', fn: () => $('fileGpx').click() },
+  { label: 'Mis rutas', icon: '〰', fn: () => library('route') },
+  { label: 'Mis recorridos grabados', icon: '◷', fn: () => library('track') },
+  { label: 'Mis puntos marcados', icon: '⚑', fn: pointsList },
+  { label: 'Exportar mis puntos (GPX)', icon: '⇪', fn: () => points.length
+      ? shareGpx('Mis puntos Senda', gpxXml('Mis puntos Senda', [], points.map(p => ({ lat: p.lat, lon: p.lon, name: p.title, desc: [(USER_CATS[p.cat] || {}).l, p.note].filter(Boolean).join(' · ') }))))
+      : status('No tienes puntos marcados', 2500) },
+  { label: 'Zonas guardadas y espacio', icon: '▤', fn: storageInfo },
+  { label: 'Instalar en el móvil', icon: '▣', fn: installHelp },
+  { label: 'Ayuda y fuentes de los mapas', icon: '?', fn: () => alertSheet('Cómo usar Senda', HELP) }
+]));
+function pointsList() {
+  if (!points.length) return alertSheet('Mis puntos', 'Mantén pulsado el mapa para marcar un punto.');
+  listSheet('Mis puntos', [...points].sort((a, b) => b.time - a.time).map(p => ({
+    label: p.title, sub: (USER_CATS[p.cat] || USER_CATS[6]).l, icon: (USER_CATS[p.cat] || USER_CATS[6]).g,
+    fn: () => map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15))
+  })));
+}
+async function storageInfo() {
+  let used = '';
+  try { const e = await navigator.storage.estimate(); used = `Ocupado: ${nf1.format((e.usage || 0) / 1048576)} MB de ${nf1.format((e.quota || 0) / 1048576)} MB disponibles.\n`; } catch {}
+  let persisted = false; try { persisted = await navigator.storage.persisted(); } catch {}
+  const zones = store.get('zones', []);
+  const txt = used + (persisted ? 'El navegador conservará los mapas guardados.\n' : 'El navegador podría borrar los mapas si se queda sin espacio.\n') +
+    `\nZonas guardadas: ${zones.length}\n` + zones.slice(-8).reverse().map(z => `· ${new Date(z.t).toLocaleDateString('es-ES')} · ${z.layer} · zoom ${z.z[0]}–${z.z[1]}`).join('\n');
+  openSheet('Zonas guardadas', `<p>${esc(txt)}</p>`, [
+    { label: 'Borrar mapas guardados', cls: 'danger', fn: () => confirmSheet('¿Borrar todos los mapas guardados?', 'Se quitan las teselas descargadas y los sitios de interés. Tus rutas, recorridos y puntos se mantienen.', 'Borrar', async () => {
+      await caches.delete(TILES); for (const k of await kv.keys('pois/')) await kv.del(k);
+      store.set('zones', []); allPois = []; refreshPois(); baseLayer.redraw(); status('Mapas guardados borrados', 3000);
+    }) },
+    { label: 'Ver zonas en el mapa', fn: () => zones.forEach(z => L.rectangle([[z.b[0], z.b[1]], [z.b[2], z.b[3]]], { color: '#2F5D46', weight: 2, fillOpacity: 0.06, interactive: false }).addTo(map)) },
+    { label: 'Cerrar', cls: 'main' }
+  ]);
+}
+function installHelp() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  alertSheet('Instalar Senda', ios
+    ? 'En el iPhone, abre esta página en Safari, pulsa el botón Compartir (el cuadrado con la flecha) y elige «Añadir a pantalla de inicio». Aparecerá el icono de Senda como una app más.'
+    : 'En Chrome, abre el menú ⋮ y pulsa «Instalar aplicación» o «Añadir a pantalla de inicio». En Android también tienes la app nativa, que graba con la pantalla apagada.');
+}
+const HELP = `ANTES DE SALIR (con cobertura)
+· Acerca el mapa a la zona de la excursión y pulsa el botón de descarga. Se guardan el mapa, las rutas señalizadas y los sitios de interés.
+· Repite en cada capa que quieras llevar (topográfico, militar, ortofoto…).
+· Importa la ruta GPX desde el menú.
+
+EN RUTA (sin cobertura)
+· «● Grabar» guarda tu recorrido. En la web la pantalla debe seguir encendida (Senda la mantiene encendida mientras graba).
+· Mantén pulsado el mapa para marcar fuentes, pasos difíciles, aparcamientos…
+· El botón de posición te centra y te sigue.
+
+FUENTES
+· Topográfico, mapa base y ortofoto: © Instituto Geográfico Nacional / CNIG (CC BY 4.0).
+· Mapa militar: © Ministerio de Defensa, Centro Geográfico del Ejército. Uso personal.
+· Rutas señalizadas: waymarkedtrails.org, datos © colaboradores de OpenStreetMap.
+· Alojamiento, refugios y sitios: © colaboradores de OpenStreetMap (ODbL).`;
+
+// ------------------------------------------------------------------ arranque
+loadPois(); loadRoutes();
+if (navigator.permissions) navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startWatch(); }).catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
