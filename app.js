@@ -1,6 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
+const APP_VERSION = '1.0.17';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -982,6 +983,7 @@ function showLogin(msg) {
   $('login').hidden = false; $('lMsg').textContent = msg || '';
   setTimeout(() => $('lEmail').focus(), 50);
 }
+$('lVer').textContent = 'Versión ' + APP_VERSION;
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
   const btn = $('lBtn'); btn.disabled = true; btn.textContent = 'Entrando…'; $('lMsg').textContent = '';
@@ -1011,7 +1013,7 @@ async function verifyAccess() {
 const isAdmin = () => !!(profile && profile.approved && profile.role === 'admin');
 
 function accountSheet() {
-  openSheet('Mi cuenta', `<p>${esc(session?.user?.email || '')}${isAdmin() ? '\nAdministrador' : ''}</p>
+  openSheet('Mi cuenta', `<p>Avanzada versión ${APP_VERSION}\n${esc(session?.user?.email || '')}${isAdmin() ? '\nAdministrador' : ''}</p>
     <label for="nPass">Nueva contraseña</label><input id="nPass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres">`, [
     { label: 'Cerrar sesión', cls: 'danger', fn: () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout()) },
     { label: 'Cerrar' },
@@ -1333,7 +1335,7 @@ function sitesSheet() {
 $('bSites').addEventListener('click', sitesSheet);
 
 // ------------------------------------------------------------------ menú
-$('bMenu').addEventListener('click', () => listSheet('Avanzada', [
+$('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, [
   { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', color: '#1E5AA8', fn: () => $('fileGpx').click() },
   { label: 'Mis rutas', icon: '〰', color: '#1E5AA8', fn: () => library('route') },
   { label: 'Mis recorridos grabados', icon: '◷', color: '#9C4A27', fn: () => library('track') },
@@ -1344,7 +1346,7 @@ $('bMenu').addEventListener('click', () => listSheet('Avanzada', [
   { label: 'Aviso fuera de ruta', sub: `A ${store.get('offRoute', 30)} m de la ruta`, icon: '!', color: '#E65100', fn: offRouteSheet },
   { label: 'Zonas guardadas y espacio', icon: '▤', color: '#455A64', fn: storageInfo },
   { label: 'Instalar en el móvil', icon: '▣', color: '#455A64', fn: installHelp },
-  { label: 'Ayuda y fuentes de los mapas', icon: '?', color: '#455A64', fn: () => alertSheet('Cómo usar Avanzada', HELP) },
+  { label: 'Ayuda y fuentes de los mapas', sub: 'Avanzada versión ' + APP_VERSION, icon: '?', color: '#455A64', fn: () => alertSheet('Avanzada ' + APP_VERSION, HELP) },
   ...(isAdmin() ? [{ label: 'Usuarios', sub: 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel }] : []),
   { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet }
 ]));
