@@ -708,8 +708,8 @@ function drawRoutes() {
     if (!r.visible) continue;
     const color = r.kind === 'track' ? '#9C4A27' : '#1E5AA8';
     for (const s of r.segs) if (s.length > 1) {
-      L.polyline(s.map(p => [p[0], p[1]]), { color: '#fff', weight: 8, opacity: 0.8, interactive: false }).addTo(routeLayer);
-      L.polyline(s.map(p => [p[0], p[1]]), { color, weight: 5 }).on('click', () => routeInfo(r)).addTo(routeLayer);
+      L.polyline(s.map(p => [p[0], p[1]]), { color: '#fff', weight: 12, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(routeLayer);
+      L.polyline(s.map(p => [p[0], p[1]]), { color, weight: 7, lineCap: 'round', lineJoin: 'round' }).on('click', () => routeInfo(r)).addTo(routeLayer);
     }
     for (const w of r.wpts) L.marker([w.lat, w.lon], { icon: pinIcon(POI_STYLE.WPT), keyboard: false })
       .on('click', () => alertSheet(w.name || 'Punto de la ruta', [w.desc, coords(w.lat, w.lon)].filter(Boolean).join('\n\n'))).addTo(routeLayer);
@@ -788,8 +788,10 @@ async function cacheAround(lat, lon) {
 
 // ------------------------------------------------------------------ posición y grabación
 let me = null, meMarker = null, accCircle = null, follow = false, watchId = null;
-const rec = store.get('rec', null) || { on: false, pts: [], start: 0, dist: 0, gain: 0, ref: null, alt: null };
-const trackLine = L.polyline([], { color: '#C8643B', weight: 6, lineCap: 'round' }).addTo(map);
+const rec = store.get('rec', null) || { on: false, pts: [], start: 0, dist: 0, gain: 0, ref: null, alt: null, paused: false, pausedMs: 0, pauseAt: 0, gap: false };
+const trackCasing = L.polyline([], { color: '#fff', weight: 12, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+const trackLine = L.polyline([], { color: '#C8643B', weight: 7, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+const setTrack = ll => { trackCasing.setLatLngs(ll); trackLine.setLatLngs(ll); };
 let wakeLock = null, ticker = 0, lastSave = 0;
 
 function startWatch() {
@@ -813,10 +815,10 @@ function onPos(p) {
   cacheAround(c.latitude, c.longitude);
 }
 function addPoint(c, t) {
-  if (c.accuracy > 35) return;
+  if (rec.paused || c.accuracy > 35) return;
   const pt = [c.latitude, c.longitude, c.altitude ?? null, t];
   const last = rec.pts[rec.pts.length - 1];
-  if (last) { const d = haversine(last, pt); if (d < 4) return; rec.dist += d; }
+  if (last) { const d = haversine(last, pt); if (d < 4) return; if (!rec.gap) rec.dist += d; rec.gap = false; }
   if (pt[2] != null) {
     rec.alt = pt[2];
     if (rec.ref == null) rec.ref = pt[2];
@@ -824,7 +826,7 @@ function addPoint(c, t) {
     else if (rec.ref - pt[2] > 6) rec.ref = pt[2];
   }
   rec.pts.push(pt);
-  trackLine.addLatLng([pt[0], pt[1]]);
+  trackCasing.addLatLng([pt[0], pt[1]]); trackLine.addLatLng([pt[0], pt[1]]);
   if (Date.now() - lastSave > 10000) { store.set('rec', rec); lastSave = Date.now(); }
   drawStats();
 }
@@ -837,16 +839,43 @@ $('bLocate').addEventListener('click', () => {
   setFollow(true);
 });
 
+const recElapsed = () => Date.now() - rec.start - (rec.pausedMs || 0) - (rec.paused ? Date.now() - rec.pauseAt : 0);
+function togglePause() {
+  if (!rec.on) return;
+  if (rec.paused) { rec.pausedMs = (rec.pausedMs || 0) + Date.now() - rec.pauseAt; rec.paused = false; rec.gap = true; status('Grabación reanudada', 2500); }
+  else { rec.paused = true; rec.pauseAt = Date.now(); status('Grabación en pausa', 2500); }
+  store.set('rec', rec); drawStats();
+}
+$('bPause').addEventListener('click', togglePause);
+function backtrack() {
+  if (!rec.pts.length) return status('Aún no hay recorrido grabado', 3000);
+  const path = rec.pts.slice().reverse().map(p => [p[0], p[1]]);
+  if (me) path.unshift(me);
+  if (path.length < 2) return status('Aún no hay recorrido grabado', 3000);
+  startNav(path, 'Volver por el mismo camino', true, path[path.length - 1]);
+}
+function recMenu() {
+  listSheet('Grabación', [
+    { label: rec.paused ? 'Reanudar' : 'Pausar', sub: rec.paused ? 'Seguir grabando' : 'Para el tiempo y no apunta puntos', icon: rec.paused ? '▶' : '❚❚', color: '#E65100', fn: togglePause },
+    { label: 'Volver por el mismo camino', sub: 'Te guía de vuelta por donde has venido', icon: '↩', color: '#7A2E8E', fn: backtrack },
+    { label: 'Terminar y guardar', icon: '■', color: '#2F5D46', fn: stopDialog }
+  ]);
+}
 const fmtTime = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 function drawStats() {
   const b = $('bRec');
   if (rec.on) {
     $('sDist').textContent = nf2.format(rec.dist / 1000) + ' km';
-    $('sTime').textContent = fmtTime(Date.now() - rec.start);
+    $('sTime').textContent = fmtTime(recElapsed());
     $('sGain').textContent = Math.round(rec.gain) + ' m';
     $('sAlt').textContent = rec.alt == null ? '—' : Math.round(rec.alt) + ' m';
     b.textContent = '■ Parar'; b.classList.add('on');
+    document.querySelector('.panel').classList.add('recording');
+    $('bPause').hidden = false; $('bPause').textContent = rec.paused ? '▶' : '❚❚'; $('bPause').classList.toggle('paused', !!rec.paused);
+    $('sTime').classList.toggle('blink', !!rec.paused);
   } else {
+    document.querySelector('.panel').classList.remove('recording');
+    $('bPause').hidden = true; $('sTime').classList.remove('blink');
     $('sDist').textContent = $('sTime').textContent = $('sGain').textContent = '—';
     b.textContent = '● Grabar'; b.classList.remove('on');
   }
@@ -857,8 +886,8 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); else store.set('rec', rec); });
 
 function startRec() {
-  Object.assign(rec, { on: true, pts: [], start: Date.now(), dist: 0, gain: 0, ref: null, alt: null });
-  trackLine.setLatLngs([]);
+  Object.assign(rec, { on: true, pts: [], start: Date.now(), dist: 0, gain: 0, ref: null, alt: null, paused: false, pausedMs: 0, pauseAt: 0, gap: false });
+  setTrack([]);
   store.set('rec', rec);
   startWatch(); setFollow(true); keepAwake();
   if (!home && me) { home = { lat: me[0], lon: me[1], t: Date.now() }; store.set('home', home); drawHome(); }
@@ -870,7 +899,7 @@ function defaultName(t) {
   return 'Recorrido ' + new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 function stopDialog() {
-  openSheet('Terminar recorrido', `<p>${nf2.format(rec.dist / 1000)} km · ${fmtTime(Date.now() - rec.start)}</p>
+  openSheet('Terminar recorrido', `<p>${nf2.format(rec.dist / 1000)} km · ${fmtTime(recElapsed())}</p>
     <label for="rName">Nombre</label><input id="rName" type="text" value="${esc(defaultName(rec.start))}">`, [
     { label: 'Descartar', cls: 'danger', fn: () => confirmSheet('¿Descartar el recorrido?', 'Se perderá lo grabado.', 'Descartar', () => finishRec(null)) },
     { label: 'Seguir grabando' },
@@ -884,18 +913,18 @@ async function finishRec(name) {
   clearInterval(ticker);
   try { wakeLock && (await wakeLock.release()); } catch {}
   wakeLock = null;
-  trackLine.setLatLngs([]);
+  setTrack([]);
   drawStats();
   if (name == null) return;
   if (pts.length < 2) { status('Recorrido demasiado corto: no se ha guardado', 4000); return; }
   await saveRoute({ id: uid(), kind: 'track', name, segs: [pts], wpts: [], visible: true, time: Date.now() });
   status('Recorrido guardado ✓', 3000);
 }
-$('bRec').addEventListener('click', () => rec.on ? stopDialog() : startRec());
+$('bRec').addEventListener('click', () => rec.on ? recMenu() : startRec());
 
 // Si se cerró la app en mitad de una grabación, se continúa
 if (rec.on) {
-  trackLine.setLatLngs(rec.pts.map(p => [p[0], p[1]]));
+  setTrack(rec.pts.map(p => [p[0], p[1]]));
   startWatch(); keepAwake();
   ticker = setInterval(drawStats, 1000);
   status('Continúa la grabación que tenías en marcha', 4000);
@@ -1048,7 +1077,8 @@ function userSheet(u) {
 
 // ------------------------------------------------------------------ navegación: casa, puntos y rutas
 const nav = { on: false, path: [], cum: [], name: '', strict: false, idx: 0, off: false, lastBeep: 0, arrived: false, target: null };
-const navLine = L.polyline([], { color: '#7A2E8E', weight: 6, dashArray: '2 10', lineCap: 'round', interactive: false }).addTo(map);
+const navCasing = L.polyline([], { color: '#fff', weight: 12, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+const navLine = L.polyline([], { color: '#7A2E8E', weight: 7, dashArray: '1 12', lineCap: 'round', interactive: false }).addTo(map);
 let navTargetMarker = null, heading = null, gpsCourse = null, audioCtx = null;
 const toRad = Math.PI / 180;
 function bearing(a, b) {
@@ -1112,7 +1142,7 @@ function startNav(path, name, strict, target) {
   startCompass(); startWatch(); keepAwakeNav();
   const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + haversine(path[i - 1], path[i]));
   Object.assign(nav, { on: true, path, cum, name, strict, idx: 0, off: false, lastBeep: 0, arrived: false, target: target || path[path.length - 1] });
-  navLine.setLatLngs(path);
+  navCasing.setLatLngs(path); navLine.setLatLngs(path);
   if (navTargetMarker) map.removeLayer(navTargetMarker);
   navTargetMarker = L.marker(nav.target, { icon: L.divIcon({ className: '', iconSize: [34, 34], html: '<div class="pin big" style="background:#7A2E8E">◎</div>' }), interactive: false }).addTo(map);
   $('navCard').hidden = false; $('navName').textContent = name;
@@ -1121,7 +1151,7 @@ function startNav(path, name, strict, target) {
   if (me) navUpdate(); else drawNav();
 }
 function stopNav() {
-  nav.on = false; navLine.setLatLngs([]);
+  nav.on = false; navLine.setLatLngs([]); navCasing.setLatLngs([]);
   if (navTargetMarker) { map.removeLayer(navTargetMarker); navTargetMarker = null; }
   $('navCard').hidden = true; $('navCard').classList.remove('off');
   if (!rec.on) { try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; }
@@ -1208,6 +1238,7 @@ function homeSheet() {
   const d = me ? ' · a ' + fmtDist(haversine(me, [home.lat, home.lon])) : '';
   listSheet('Casa' + d, [
     { label: 'Volver a casa', sub: 'Camino más rápido con flecha', icon: '⌂', color: '#2F5D46', fn: () => goTo([home.lat, home.lon], 'Casa', true) },
+    ...(rec.on && rec.pts.length > 1 ? [{ label: 'Volver por el mismo camino', sub: 'Por donde has venido grabando', icon: '↩', color: '#7A2E8E', fn: backtrack }] : []),
     { label: 'Mover la casa a mi posición', icon: '⊕', color: '#455A64', fn: setHomeHere },
     { label: 'Ver la casa en el mapa', icon: '◎', color: '#455A64', fn: () => map.setView([home.lat, home.lon], Math.max(map.getZoom(), 15)) },
     { label: 'Quitar la casa', icon: '✕', color: '#A3271D', fn: () => { home = null; store.set('home', null); drawHome(); } }

@@ -138,3 +138,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 .unsaved{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + var(--sb));z-index:520;border:0;border-radius:18px;
   background:#FFF3E0;color:#8A3A00;border:1.5px solid #FF5A1F;font-size:13px;font-weight:600;padding:8px 14px;box-shadow:0 2px 8px #0003;max-width:calc(100% - 150px)}
 .unsaved[hidden]{display:none}
+
+.pause{border:0;border-radius:16px;background:#E65100;color:#fff;font-weight:700;min-width:48px;min-height:44px;font-size:16px}
+.pause[hidden]{display:none}
+.pause.paused{background:#2F5D46}
+.blink{animation:blink 1s steps(2,start) infinite}
+@keyframes blink{to{visibility:hidden}}
+
+@media (max-width:460px){.panel.recording .stats{grid-template-columns:repeat(3,minmax(0,1fr))}.panel.recording .stats>div:nth-child(4){display:none}
+  .panel.recording .rec{padding:12px 12px}.panel.recording .stats b{font-size:16px}}
