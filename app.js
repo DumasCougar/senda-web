@@ -917,7 +917,7 @@ function navUpdate() {
   for (let i = best.i + 1; i < P.length; i++) if (nav.cum[i] - along >= 30) { aim = P[i]; break; }
   navInfo = { remain, brg: bearing(me, aim) };
   // Fuera de ruta
-  const limit = nav.strict ? 40 : Infinity;
+  const limit = nav.strict ? store.get('offRoute', 30) : Infinity;
   const off = best.d > limit;
   if (off && Date.now() - nav.lastBeep > 15000) { beep(); nav.lastBeep = Date.now(); }
   if (off !== nav.off) { nav.off = off; $('navCard').classList.toggle('off', off); $('navWarn').hidden = !off; if (off) status('Te has salido de la ruta', 4000); }
@@ -1028,6 +1028,29 @@ function goToList() {
 }
 
 
+
+// Distancia a la que avisa si te sales de la ruta
+const OFF_PRESETS = [
+  { m: 30, label: 'Andando · 30 m', sub: 'Recomendado a pie' },
+  { m: 60, label: 'Bicicleta · 60 m', sub: '' },
+  { m: 100, label: 'Coche / 4x4 · 100 m', sub: 'Recomendado en coche' }
+];
+function offRouteSheet() {
+  const cur = store.get('offRoute', 30);
+  listSheet('Aviso fuera de ruta', [
+    ...OFF_PRESETS.map(p => ({ label: p.label, sub: p.sub, icon: p.m === cur ? '●' : '○', sel: p.m === cur,
+      fn: () => { store.set('offRoute', p.m); status(`Avisará a ${p.m} m de la ruta`, 3000); } })),
+    { label: 'Otra distancia…', sub: OFF_PRESETS.some(p => p.m === cur) ? '' : `Ahora: ${cur} m`, icon: OFF_PRESETS.some(p => p.m === cur) ? '○' : '●', fn: () =>
+      openSheet('Otra distancia', `<label for="offM">Metros (entre 10 y 500)</label><input id="offM" type="text" inputmode="numeric" value="${cur}">`, [
+        { label: 'Cancelar' },
+        { label: 'Guardar', cls: 'main', keep: true, fn: () => {
+          const m = parseInt($('offM').value, 10);
+          if (!(m >= 10 && m <= 500)) return status('Pon un número entre 10 y 500', 3000);
+          store.set('offRoute', m); closeSheet(); status(`Avisará a ${m} m de la ruta`, 3000);
+        } }]) }
+  ]);
+}
+
 // ------------------------------------------------------------------ menú
 $('bMenu').addEventListener('click', () => listSheet('Senda', [
   { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', fn: () => $('fileGpx').click() },
@@ -1037,6 +1060,7 @@ $('bMenu').addEventListener('click', () => listSheet('Senda', [
   { label: 'Exportar mis puntos (GPX)', icon: '⇪', fn: () => points.length
       ? shareGpx('Mis puntos Senda', gpxXml('Mis puntos Senda', [], points.map(p => ({ lat: p.lat, lon: p.lon, name: p.title, desc: [(USER_CATS[p.cat] || {}).l, p.note].filter(Boolean).join(' · ') }))))
       : status('No tienes puntos marcados', 2500) },
+  { label: 'Aviso fuera de ruta', sub: `A ${store.get('offRoute', 30)} m de la ruta`, icon: '⚠', fn: offRouteSheet },
   { label: 'Zonas guardadas y espacio', icon: '▤', fn: storageInfo },
   { label: 'Instalar en el móvil', icon: '▣', fn: installHelp },
   { label: 'Ayuda y fuentes de los mapas', icon: '?', fn: () => alertSheet('Cómo usar Senda', HELP) },
@@ -1085,6 +1109,7 @@ const HELP = `ANTES DE SALIR (con cobertura)
 
 EN RUTA (sin cobertura)
 · «● Grabar» guarda tu recorrido. En la web la pantalla debe seguir encendida (Senda la mantiene encendida mientras graba).
+· Si sigues una ruta y te alejas de ella, Senda pita y vibra. La distancia se cambia en el menú, en «Aviso fuera de ruta».
 · Mantén pulsado el mapa para marcar fuentes, pasos difíciles, aparcamientos…
 · El botón de posición te centra y te sigue.
 
