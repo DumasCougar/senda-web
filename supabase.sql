@@ -103,3 +103,13 @@ grant execute on function public.is_admin() to authenticated;
 grant execute on function public.touch() to authenticated;
 grant execute on function public.admin_set_password(uuid, text) to authenticated;
 grant execute on function public.admin_delete_user(uuid) to authenticated;
+
+-- El administrador suspende/reactiva, cambia el rol o el nombre (para la app Android)
+create or replace function public.admin_update_user(uid uuid, p_approved boolean default null, p_role text default null, p_name text default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  if uid = auth.uid() and (p_approved = false or p_role = 'user') then raise exception 'No puedes suspenderte ni quitarte el rol de administrador'; end if;
+  update public.profiles set approved = coalesce(p_approved, approved), role = coalesce(p_role, role), name = coalesce(p_name, name) where id = uid;
+end; $$;
+grant execute on function public.admin_update_user(uuid, boolean, text, text) to authenticated;
