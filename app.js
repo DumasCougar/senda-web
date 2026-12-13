@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.17';
+const APP_VERSION = '1.0.18';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -1147,7 +1147,7 @@ function startNav(path, name, strict, target) {
   navCasing.setLatLngs(path); navLine.setLatLngs(path);
   if (navTargetMarker) map.removeLayer(navTargetMarker);
   navTargetMarker = L.marker(nav.target, { icon: L.divIcon({ className: '', iconSize: [34, 34], html: '<div class="pin big" style="background:#7A2E8E">◎</div>' }), interactive: false }).addTo(map);
-  $('navCard').hidden = false; $('navName').textContent = name;
+  $('navCard').hidden = false; $('navName').textContent = name; document.body.classList.add('navon');
   map.fitBounds(path, { padding: [60, 60] });
   setFollow(true);
   if (me) navUpdate(); else drawNav();
@@ -1155,7 +1155,7 @@ function startNav(path, name, strict, target) {
 function stopNav() {
   nav.on = false; navLine.setLatLngs([]); navCasing.setLatLngs([]);
   if (navTargetMarker) { map.removeLayer(navTargetMarker); navTargetMarker = null; }
-  $('navCard').hidden = true; $('navCard').classList.remove('off');
+  $('navCard').hidden = true; $('navCard').classList.remove('off'); document.body.classList.remove('navon');
   if (!rec.on) { try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; }
 }
 async function keepAwakeNav() { try { if ('wakeLock' in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
@@ -1314,6 +1314,101 @@ function offRouteSheet() {
 }
 
 
+
+// ------------------------------------------------------------------ buscar municipio (sin conexión) o lugar (con conexión)
+let munis = null;
+const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').trim();
+async function loadMunis() {
+  if (munis) return munis;
+  try { const r = await fetch('data/municipios.json'); munis = (await r.json()).map(m => ({ n: m[0], p: m[1], lat: m[2], lon: m[3], k: norm(m[0]) })); }
+  catch { munis = []; }
+  return munis;
+}
+let searchMarker = null;
+function goToPlace(lat, lon, name, sub, bb) {
+  if (bb) map.fitBounds(bb); else map.setView([lat, lon], 14);
+  setFollow(false);
+  if (searchMarker) map.removeLayer(searchMarker);
+  searchMarker = L.marker([lat, lon], { icon: L.divIcon({ className: '', iconSize: [34, 34], html: '<div class="pin big" style="background:#1E5AA8">⌖</div>' }), zIndexOffset: 800 })
+    .on('click', () => placeSheet(lat, lon, name, sub)).addTo(map);
+  placeSheet(lat, lon, name, sub);
+}
+function placeSheet(lat, lon, name, sub) {
+  listSheet(name, [
+    { label: 'Ir aquí', sub: me ? 'A ' + fmtDist(haversine(me, [lat, lon])) + ' en línea recta' : sub, icon: '➤', color: '#7A2E8E', fn: () => goTo([lat, lon], name) },
+    { label: 'Guardar esta zona sin conexión', sub: 'Lo que se ve en pantalla', icon: '⤓', color: '#1B3352', fn: () => downloadDialogFor(map.getBounds()) },
+    { label: 'Guardar como punto', icon: '⚑', color: '#2F5D46', fn: () => { points.push({ id: uid(), lat, lon, title: name, note: sub || '', cat: 6, time: Date.now() }); savePoints(); status('Punto guardado ✓', 2500); } },
+    { label: 'Quitar la marca de búsqueda', icon: '✕', color: '#9E9E9E', fn: () => { if (searchMarker) { map.removeLayer(searchMarker); searchMarker = null; } } }
+  ]);
+}
+async function searchMunicipio() {
+  openSheet('Buscar municipio', `<label for="qMuni">Nombre del pueblo o ciudad</label>
+    <input id="qMuni" type="text" autocomplete="off" placeholder="Por ejemplo: Cercedilla">
+    <div id="muniRes" class="list reslist"></div>`, [
+    { label: 'Cerrar' },
+    { label: 'Buscar en OpenStreetMap', keep: true, fn: () => { const q = $('qMuni').value.trim(); if (q) searchOnline(q); } }
+  ]);
+  const list = await loadMunis();
+  const inp = $('qMuni'), out = $('muniRes');
+  let res = [];
+  const draw = () => {
+    const q = norm(inp.value);
+    if (q.length < 2) { out.innerHTML = `<p><small>${list.length.toLocaleString('es-ES')} municipios de España guardados en la app: funciona sin cobertura.</small></p>`; return; }
+    res = list.filter(m => m.k.includes(q)).sort((a, b) => (b.k.startsWith(q) - a.k.startsWith(q)) || a.n.length - b.n.length).slice(0, 40);
+    out.innerHTML = res.length ? res.map((m, i) => `<button data-i="${i}"><span class="ic" style="background:#1E5AA8">⌖</span><span class="tx">${esc(m.n)}<small>${esc(m.p)}${me ? ' · a ' + fmtDist(haversine(me, [m.lat, m.lon])) : ''}</small></span><span class="chev">›</span></button>`).join('')
+      : '<p><small>No hay ningún municipio con ese nombre. Prueba «Buscar en OpenStreetMap» para picos, refugios o aldeas.</small></p>';
+  };
+  inp.addEventListener('input', draw);
+  out.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; const m = res[+b.dataset.i]; closeSheet(); goToPlace(m.lat, m.lon, m.n, m.p); });
+  draw();
+}
+async function searchOnline(q) {
+  if (!navigator.onLine) return status('Sin conexión: solo puedes buscar municipios', 3500);
+  status('Buscando en OpenStreetMap…');
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&accept-language=es&countrycodes=es,ad,pt,fr&q=' + encodeURIComponent(q));
+    const list = await r.json(); hideStatus();
+    if (!list.length) return status('No he encontrado ese lugar', 3000);
+    listSheet('Resultados', list.map(x => ({ label: x.name || x.display_name.split(',')[0], sub: x.display_name.split(',').slice(1, 4).join(',').trim(), icon: '⌖', color: '#1E5AA8',
+      fn: () => { const bb = x.boundingbox.map(Number); goToPlace(+x.lat, +x.lon, x.name || x.display_name.split(',')[0], x.display_name.split(',').slice(1, 3).join(',').trim(),
+        bb[1] - bb[0] > 0.004 ? [[bb[0], bb[2]], [bb[1], bb[3]]] : null); } })));
+  } catch { status('No se pudo buscar. Inténtalo de nuevo', 3000); }
+}
+$('bSearch').addEventListener('click', searchMunicipio);
+
+// ------------------------------------------------------------------ medir distancias
+let measuring = false, mPts = [];
+const mCasing = L.polyline([], { color: '#fff', weight: 10, lineCap: 'round', lineJoin: 'round', interactive: false });
+const mLine = L.polyline([], { color: '#E65100', weight: 5, lineCap: 'round', lineJoin: 'round', dashArray: '10 8', interactive: false });
+const mDots = L.layerGroup();
+function drawMeasure() {
+  mCasing.setLatLngs(mPts); mLine.setLatLngs(mPts); mDots.clearLayers();
+  let total = 0;
+  mPts.forEach((p, i) => {
+    if (i) total += haversine(mPts[i - 1], p);
+    L.circleMarker(p, { radius: 6, color: '#E65100', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(mDots);
+    if (i) L.marker(p, { icon: L.divIcon({ className: '', iconSize: null, iconAnchor: [-8, 22], html: `<div class="mlabel">${fmtDist(total)}</div>` }), interactive: false }).addTo(mDots);
+  });
+  $('mTotal').textContent = fmtDist(total);
+  const last = mPts.length > 1 ? haversine(mPts[mPts.length - 2], mPts[mPts.length - 1]) : 0;
+  $('mTxt').textContent = mPts.length < 2 ? 'Toca el mapa para ir marcando el recorrido que quieres medir'
+    : `${mPts.length} puntos · último tramo ${fmtDist(last)}${me ? ' · desde ti hasta el final ' + fmtDist(haversine(me, mPts[mPts.length - 1])) : ''}`;
+}
+function startMeasure() {
+  measuring = true; mPts = []; map.doubleClickZoom.disable();
+  mCasing.addTo(map); mLine.addTo(map); mDots.addTo(map);
+  $('measureUI').hidden = false; document.querySelector('.panel').style.visibility = 'hidden'; $('bSearch').style.visibility = 'hidden';
+  drawMeasure();
+}
+function endMeasure() {
+  measuring = false; map.doubleClickZoom.enable(); $('measureUI').hidden = true; document.querySelector('.panel').style.visibility = ''; $('bSearch').style.visibility = '';
+  [mCasing, mLine, mDots].forEach(l => map.removeLayer(l));
+}
+map.on('click', e => { if (measuring) { mPts.push([e.latlng.lat, e.latlng.lng]); drawMeasure(); } });
+$('mUndo').addEventListener('click', () => { mPts.pop(); drawMeasure(); });
+$('mClear').addEventListener('click', () => { mPts = []; drawMeasure(); });
+$('mDone').addEventListener('click', endMeasure);
+
 // ------------------------------------------------------------------ menú de sitios de interés
 function sitesSheet() {
   const all = store.get('pois', true);
@@ -1336,6 +1431,8 @@ $('bSites').addEventListener('click', sitesSheet);
 
 // ------------------------------------------------------------------ menú
 $('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, [
+  { label: 'Medir distancias', sub: 'Tocando puntos en el mapa', icon: '📏', color: '#E65100', fn: startMeasure },
+  { label: 'Buscar municipio o lugar', sub: 'Los municipios funcionan sin cobertura', icon: '⌕', color: '#1E5AA8', fn: searchMunicipio },
   { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', color: '#1E5AA8', fn: () => $('fileGpx').click() },
   { label: 'Mis rutas', icon: '〰', color: '#1E5AA8', fn: () => library('route') },
   { label: 'Mis recorridos grabados', icon: '◷', color: '#9C4A27', fn: () => library('track') },

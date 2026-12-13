@@ -147,3 +147,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 
 @media (max-width:460px){.panel.recording .stats{grid-template-columns:repeat(3,minmax(0,1fr))}.panel.recording .stats>div:nth-child(4){display:none}
   .panel.recording .rec{padding:12px 12px}.panel.recording .stats b{font-size:16px}}
+
+.searchpill{position:fixed;top:calc(14px + var(--st));left:calc(12px + var(--sl));z-index:500;display:flex;align-items:center;gap:8px;
+  height:48px;padding:0 16px 0 12px;border-radius:24px;border:1.5px solid var(--line);background:var(--cream);box-shadow:0 2px 8px #0002;
+  font-size:15px;font-weight:600;color:var(--ink);max-width:calc(100% - 100px)}
+.searchpill svg{width:22px;height:22px;fill:var(--ink);flex:none}
+body.navon .searchpill{display:none}
+.mtotal{display:block;font-size:24px;line-height:1.1;color:#E65100;margin-bottom:2px}
+.mlabel{background:#fff;border:2px solid #E65100;border-radius:10px;padding:1px 6px;font:700 12px/1.3 system-ui,sans-serif;color:#8A3A00;white-space:nowrap;box-shadow:0 1px 3px #0004}
+.reslist{max-height:52vh;overflow:auto}

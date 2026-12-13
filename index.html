@@ -50,6 +50,19 @@
   <button id="navStop" aria-label="Terminar navegación">✕</button>
 </div>
 
+<button id="bSearch" class="searchpill" aria-label="Buscar municipio o lugar">
+  <svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3Zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg>
+  <span>Buscar municipio</span>
+</button>
+
+<div id="measureUI" class="place" hidden>
+  <div class="placebar">
+    <b id="mTotal" class="mtotal">0 m</b>
+    <span id="mTxt">Toca el mapa para ir marcando el recorrido que quieres medir</span>
+    <div class="actions"><button id="mUndo">Deshacer</button><button id="mClear">Borrar</button><button id="mDone" class="main">Terminar</button></div>
+  </div>
+</div>
+
 <div class="tools">
   <button id="bLayers" class="round" aria-label="Capas del mapa" title="Capas">
     <svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5Zm-7.6 8.2L2 12.4l10 5 10-5-2.4-1.2L12 15l-7.6-3.8Zm0 4.4L2 16.8l10 5 10-5-2.4-1.2L12 19.4l-7.6-3.8Z"/></svg>
