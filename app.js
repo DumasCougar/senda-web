@@ -591,6 +591,7 @@ function refreshPois() {
   }
 }
 function poiDialog(p) {
+  if (typeof measuring !== 'undefined' && measuring) { mPts.push([p.lat, p.lon]); drawMeasure(); return; }
   const warn = p.c === 'AGUA_N' ? '<p><b>Agua sin tratar o sin garantía sanitaria.</b> Hiérvela o fíltrala antes de beber.</p>'
     : p.c === 'AGUA_P' ? '<p>Marcada como potable en OpenStreetMap. Fíjate en el cartel: puede cambiar o secarse en verano.</p>' : '';
   const linkify = txt => esc(txt)
@@ -635,6 +636,7 @@ function addPointDialog(ll) {
   ]);
 }
 function pointDialog(p) {
+  if (typeof measuring !== 'undefined' && measuring) { mPts.push([p.lat, p.lon]); drawMeasure(); return; }
   openSheet(p.title, `<p>${esc((USER_CATS[p.cat] || USER_CATS[6]).l)}</p>${p.note ? `<p>${esc(p.note)}</p>` : ''}<p><small>${coords(p.lat, p.lon)}</small></p>`, [
     { label: 'Borrar', cls: 'danger', fn: () => { points = points.filter(q => q.id !== p.id); savePoints(); } },
     { label: 'Cerrar' },
@@ -1330,7 +1332,7 @@ function goToPlace(lat, lon, name, sub, bb) {
   setFollow(false);
   if (searchMarker) map.removeLayer(searchMarker);
   searchMarker = L.marker([lat, lon], { icon: L.divIcon({ className: '', iconSize: [34, 34], html: '<div class="pin big" style="background:#1E5AA8">⌖</div>' }), zIndexOffset: 800 })
-    .on('click', () => placeSheet(lat, lon, name, sub)).addTo(map);
+    .on('click', () => { if (measuring) { mPts.push([lat, lon]); drawMeasure(); } else placeSheet(lat, lon, name, sub); }).addTo(map);
   placeSheet(lat, lon, name, sub);
 }
 function placeSheet(lat, lon, name, sub) {
