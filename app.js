@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.18';
+const APP_VERSION = '1.0.19';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -694,17 +694,87 @@ async function shareGpx(name, xml) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
-// Rutas cargadas y recorridos grabados: guardados como route/<id>
+// Rutas cargadas y recorridos grabados. Son de cada usuario: en este navegador se guardan
+// como u/<id de usuario>/route/<id> y se sincronizan con Supabase (tabla routes) para
+// verlas en cualquier móvil u ordenador donde entre ese usuario. Sin cobertura se guardan
+// aquí y se suben al volver la conexión.
 let routes = [];
 const routeLayer = L.layerGroup().addTo(map);
+const meId = () => session?.user?.id || '';
+const rKey = id => `u/${meId()}/route/${id}`;
 async function loadRoutes() {
   routes = [];
-  for (const k of await kv.keys('route/')) { const r = await kv.get(k); if (r) routes.push(r); }
+  if (!meId()) { drawRoutes(); return; }
+  // Rutas de antes de la 1.0.19 (guardadas por dispositivo): pasan al primer usuario que entra
+  for (const k of await kv.keys('route/')) {
+    const r = await kv.get(k);
+    if (r) { r.dirty = true; await kv.set(rKey(r.id), r); }
+    await kv.del(k);
+  }
+  for (const k of await kv.keys(`u/${meId()}/route/`)) { const r = await kv.get(k); if (r && !r.deleted) routes.push(r); }
   routes.sort((a, b) => b.time - a.time);
   drawRoutes();
+  syncRoutes();
 }
-async function saveRoute(r) { await kv.set('route/' + r.id, r); const i = routes.findIndex(x => x.id === r.id); if (i >= 0) routes[i] = r; else routes.unshift(r); drawRoutes(); }
-async function deleteRoute(r) { await kv.del('route/' + r.id); routes = routes.filter(x => x.id !== r.id); drawRoutes(); }
+/** changed = el contenido ha cambiado (hay que subirlo). Mostrar u ocultar no cuenta. */
+async function saveRoute(r, changed = false) {
+  if (changed) r.dirty = true;
+  await kv.set(rKey(r.id), r);
+  const i = routes.findIndex(x => x.id === r.id); if (i >= 0) routes[i] = r; else routes.unshift(r);
+  drawRoutes();
+  if (changed) syncRoutes();
+}
+async function deleteRoute(r) {
+  routes = routes.filter(x => x.id !== r.id); drawRoutes();
+  await kv.set(rKey(r.id), { id: r.id, kind: r.kind, name: r.name, deleted: true, dirty: true, time: r.time });
+  syncRoutes();
+}
+let syncing = null;
+function syncRoutes() {
+  if (!syncing) syncing = doSync().catch(err => console.warn('Sincronización de rutas:', err)).finally(() => { syncing = null; });
+  return syncing;
+}
+async function doSync() {
+  const me = meId();
+  if (!me || !navigator.onLine) return;
+  // 1) Subir lo que se ha creado, cambiado o borrado aquí
+  for (const k of await kv.keys(`u/${me}/route/`)) {
+    const r = await kv.get(k);
+    if (!r || !r.dirty) continue;
+    const row = { id: r.id, kind: r.kind === 'track' ? 'track' : 'route', name: r.name || '', deleted: !!r.deleted,
+      gpx: r.deleted ? '' : gpxXml(r.name, r.segs, r.wpts), created_at: new Date(r.time || Date.now()).toISOString() };
+    const res = await api('/rest/v1/routes?on_conflict=user_id,id', { method: 'POST', body: row, prefer: 'resolution=merge-duplicates,return=representation' });
+    if (meId() !== me) return;
+    if (r.deleted) await kv.del(k);
+    else { const cur = await kv.get(k); if (cur) { delete cur.dirty; cur.ts = res?.[0]?.updated_at; await kv.set(k, cur); } }
+  }
+  // 2) Bajar lo que se haya hecho en otros dispositivos
+  const since = store.get('rsync.' + me, null);
+  let q = '/rest/v1/routes?select=id,kind,name,gpx,deleted,created_at,updated_at&order=updated_at.asc';
+  if (since) q += '&updated_at=gt.' + encodeURIComponent(new Date(new Date(since) - 60000).toISOString());
+  const rows = await api(q);
+  if (meId() !== me) return;
+  let last = since, changed = false;
+  for (const row of rows || []) {
+    last = row.updated_at;
+    const k = `u/${me}/route/${row.id}`;
+    const cur = await kv.get(k);
+    if (cur && cur.dirty) continue;                     // lo de aquí manda; se subirá
+    if (cur && cur.ts === row.updated_at) continue;     // ya lo tengo
+    if (row.deleted) { if (cur) { await kv.del(k); changed = true; } continue; }
+    let g; try { g = parseGpx(row.gpx, row.name); } catch { continue; }
+    await kv.set(k, { id: row.id, kind: row.kind, name: row.name || g.name, segs: g.segs, wpts: g.wpts,
+      visible: cur ? !!cur.visible : false, time: new Date(row.created_at).getTime(), ts: row.updated_at });
+    changed = true;
+  }
+  if (last) store.set('rsync.' + me, last);
+  if (changed) {
+    routes = [];
+    for (const k of await kv.keys(`u/${me}/route/`)) { const r = await kv.get(k); if (r && !r.deleted) routes.push(r); }
+    routes.sort((a, b) => b.time - a.time);
+    drawRoutes();
+  }
+}
 function drawRoutes() {
   routeLayer.clearLayers();
   for (const r of routes) {
@@ -729,7 +799,7 @@ function routeInfo(r) {
     { label: 'Seguir al revés', fn: () => { r.visible = true; saveRoute(r); followRoute(r, true); } },
     { label: r.visible ? 'Ocultar' : 'Mostrar', fn: () => { r.visible = !r.visible; saveRoute(r); } },
     { label: 'Compartir GPX', fn: () => shareGpx(r.name, gpxXml(r.name, r.segs, r.wpts)) },
-    { label: 'Borrar', cls: 'danger', fn: () => confirmSheet(`¿Borrar «${r.name}»?`, 'Se eliminará de este dispositivo y no se puede deshacer.', 'Borrar', () => deleteRoute(r)) },
+    { label: 'Borrar', cls: 'danger', fn: () => confirmSheet(`¿Borrar «${r.name}»?`, 'Se eliminará de tu cuenta, en todos tus dispositivos, y no se puede deshacer.', 'Borrar', () => deleteRoute(r)) },
     { label: 'Cerrar' }
   ]);
 }
@@ -749,7 +819,7 @@ $('fileGpx').addEventListener('change', async e => {
     const g = parseGpx(await f.text(), f.name.replace(/\.gpx$/i, ''));
     if (!g.segs.some(s => s.length > 1) && !g.wpts.length) throw new Error('El archivo no tiene recorrido ni puntos');
     const r = { id: uid(), kind: 'route', name: g.name, segs: g.segs, wpts: g.wpts, visible: true, time: Date.now() };
-    await saveRoute(r); fitRoute(r);
+    await saveRoute(r, true); fitRoute(r);
     status(`Ruta cargada: ${esc(r.name)} (${nf1.format(stats(r).d / 1000)} km)`, 4000);
   } catch (err) { alertSheet('No se pudo abrir', err.message || String(err)); }
 });
@@ -920,7 +990,7 @@ async function finishRec(name) {
   drawStats();
   if (name == null) return;
   if (pts.length < 2) { status('Recorrido demasiado corto: no se ha guardado', 4000); return; }
-  await saveRoute({ id: uid(), kind: 'track', name, segs: [pts], wpts: [], visible: true, time: Date.now() });
+  await saveRoute({ id: uid(), kind: 'track', name, segs: [pts], wpts: [], visible: true, time: Date.now() }, true);
   status('Recorrido guardado ✓', 3000);
 }
 $('bRec').addEventListener('click', () => rec.on ? recMenu() : startRec());
@@ -977,6 +1047,7 @@ async function loadProfile() {
 function logout(msg) {
   const s = session; session = null; profile = null;
   store.set('session', null); store.set('profile', null);
+  routes = []; drawRoutes();   // las rutas son de cada usuario: fuera del mapa al salir
   if (s) fetch(SUPA + '/auth/v1/logout', { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + s.access_token } }).catch(() => {});
   showLogin(msg);
 }
@@ -993,7 +1064,7 @@ $('loginForm').addEventListener('submit', async e => {
     saveSession(await authFetch('/auth/v1/token?grant_type=password', { email: $('lEmail').value.trim(), password: $('lPass').value }));
     const p = await loadProfile();
     if (!p || !p.approved) { logout('Tu cuenta no tiene acceso. Pídeselo al administrador.'); }
-    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); loadRoutes(); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
       : /invalid/i.test(err.message) ? 'Correo o contraseña incorrectos.' : err.message;
@@ -1502,7 +1573,8 @@ FUENTES
 
 // ------------------------------------------------------------------ arranque
 if (session) verifyAccess(); else showLogin();
-window.addEventListener('online', verifyAccess);
+window.addEventListener('online', () => { verifyAccess(); syncRoutes(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncRoutes(); });
 loadPois(); loadRoutes();
 drawZones(); checkUnsaved();
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}

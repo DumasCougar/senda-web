@@ -114,3 +114,40 @@ begin
 end; $$;
 grant execute on function public.admin_update_user(uuid, boolean, text, text) to authenticated;
 
+
+-- ============================================================================
+-- Rutas y recorridos de cada usuario (v1.0.19)
+-- Cada usuario ve solo las suyas, en cualquier móvil u ordenador donde entre.
+-- Se guardan en formato GPX. Al borrar se marca deleted = true para que los
+-- otros dispositivos también la quiten.
+create table if not exists public.routes (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  id text not null,
+  kind text not null default 'route' check (kind in ('route', 'track')),
+  name text not null default '',
+  gpx text not null default '',
+  deleted boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+create index if not exists routes_user_updated on public.routes (user_id, updated_at);
+alter table public.routes enable row level security;
+
+drop policy if exists "solo mis rutas" on public.routes;
+create policy "solo mis rutas" on public.routes
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- updated_at lo pone siempre el servidor (sirve para sincronizar)
+create or replace function public.routes_touch() returns trigger
+language plpgsql as $$
+begin
+  new.updated_at := clock_timestamp();
+  new.user_id := auth.uid();
+  return new;
+end; $$;
+drop trigger if exists routes_touch on public.routes;
+create trigger routes_touch before insert or update on public.routes
+  for each row execute function public.routes_touch();
+
+grant select, insert, update on public.routes to authenticated;
