@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Avanzada · Vista 3D</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<style>
+  :root { --terra: #C8643B; --azul: #1E5AA8; --noche: #1B3352; --papel: #FBF7F0; --linea: #E4DACB; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--papel); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--noche); }
+  #map { position: absolute; inset: 0; }
+  .bar { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 12px); display: flex; gap: 8px; align-items: center; pointer-events: none; }
+  .bar > * { pointer-events: auto; }
+  .pill { background: rgba(251,247,240,.96); border: 1px solid var(--linea); border-radius: 999px; box-shadow: 0 2px 10px rgba(27,51,82,.15); }
+  .title { padding: 8px 14px; font-weight: 700; font-size: 15px; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
+  .title b { background: var(--terra); color: #fff; border-radius: 6px; padding: 1px 6px; font-size: 12px; }
+  .spacer { flex: 1; }
+  button.round { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--linea); background: rgba(251,247,240,.96);
+    box-shadow: 0 2px 10px rgba(27,51,82,.15); font-size: 20px; color: var(--noche); cursor: pointer; }
+  .side { position: absolute; right: 12px; top: calc(env(safe-area-inset-top) + 72px); display: flex; flex-direction: column; gap: 8px; }
+  .bases { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 16px); display: flex; padding: 4px; gap: 4px; }
+  .bases button { border: 0; background: transparent; padding: 9px 14px; border-radius: 999px; font: 600 14px system-ui, sans-serif; color: var(--noche); cursor: pointer; }
+  .bases button.on { background: var(--noche); color: #fff; }
+  .hint { position: absolute; left: 12px; bottom: calc(env(safe-area-inset-bottom) + 70px); font-size: 12px; padding: 6px 12px; opacity: .9; transition: opacity .6s; }
+  .maplibregl-ctrl-attrib { font-size: 10px; }
+  .maplibregl-ctrl-bottom-right { bottom: calc(env(safe-area-inset-bottom) + 62px); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="bar">
+  <div class="pill title"><b>3D</b> Avanzada</div>
+  <div class="spacer"></div>
+  <button class="round" id="close" title="Volver al mapa" aria-label="Volver al mapa">✕</button>
+</div>
+<div class="side">
+  <button class="round" id="north" title="Mirar al norte" aria-label="Mirar al norte">N</button>
+  <button class="round" id="tilt" title="Inclinar o ver desde arriba" aria-label="Inclinar">⛰</button>
+  <button class="round" id="exag" title="Relieve más marcado" aria-label="Relieve más marcado">×1,5</button>
+  <button class="round" id="me" title="Ir a mi posición" aria-label="Ir a mi posición" hidden>◎</button>
+</div>
+<div class="pill bases" id="bases">
+  <button data-b="topo">Topográfico</button>
+  <button data-b="orto">Ortofoto</button>
+  <button data-b="base">Mapa base</button>
+</div>
+<div class="pill hint" id="hint">Arrastra con dos dedos hacia arriba para inclinar · gira con dos dedos</div>
+<script src="vendor/maplibre-gl.js"></script>
+<script>
+(() => {
+'use strict';
+// Vista 3D de Avanzada (web y app Android). Recibe los datos con setData({...}).
+const ign = (svc, layer, fmt) => `https://www.ign.es/wmts/${svc}?layer=${layer}&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=${fmt}&TileMatrix={z}&TileCol={x}&TileRow={y}`;
+const BASES = {
+  topo: { tiles: ign('mapa-raster', 'MTN', 'image/jpeg'), max: 17 },
+  orto: { tiles: ign('pnoa-ma', 'OI.OrthoimageCoverage', 'image/jpeg'), max: 19 },
+  base: { tiles: ign('ign-base', 'IGNBaseTodo', 'image/png'), max: 19 }
+};
+const ATTR = '© <a href="https://www.ign.es" target="_blank">IGN/CNIG</a> · Relieve: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">Mapzen/AWS Terrain Tiles</a>';
+const EXAG = [1, 1.5, 2.5];
+let exag = 1, base = 'topo', data = null, ready = false;
+
+const style = {
+  version: 8,
+  sources: {
+    dem: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+      encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
+    topo: { type: 'raster', tiles: [BASES.topo.tiles], tileSize: 256, maxzoom: BASES.topo.max, attribution: ATTR },
+    orto: { type: 'raster', tiles: [BASES.orto.tiles], tileSize: 256, maxzoom: BASES.orto.max, attribution: ATTR },
+    base: { type: 'raster', tiles: [BASES.base.tiles], tileSize: 256, maxzoom: BASES.base.max, attribution: ATTR },
+    lines: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    pts: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
+  },
+  layers: [
+    { id: 'bg', type: 'background', paint: { 'background-color': '#EFE7DA' } },
+    { id: 'topo', type: 'raster', source: 'topo' },
+    { id: 'orto', type: 'raster', source: 'orto', layout: { visibility: 'none' } },
+    { id: 'base', type: 'raster', source: 'base', layout: { visibility: 'none' } },
+    { id: 'hill', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': 0.25, 'hillshade-shadow-color': '#3a2a1a' } },
+    { id: 'line-casing', type: 'line', source: 'lines', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#fff', 'line-width': 8 } },
+    { id: 'line', type: 'line', source: 'lines', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['get', 'color'], 'line-width': 4.5 } },
+    { id: 'pt', type: 'circle', source: 'pts',
+      paint: { 'circle-radius': ['case', ['get', 'me'], 9, 7], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } }
+  ],
+  sky: { 'sky-color': '#BFD7EA', 'horizon-color': '#F3EBDD', 'fog-color': '#F3EBDD', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.2 }
+};
+
+let params = {};
+try { params = JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}'); } catch {}
+
+const map = new maplibregl.Map({
+  container: 'map', style,
+  center: params.center ? [params.center[1], params.center[0]] : [-3.7, 40.4],
+  zoom: params.zoom ? Math.min(params.zoom, 15.5) : 12, pitch: 62, bearing: -15,
+  maxPitch: 80, maxZoom: 17.5, attributionControl: { compact: true }
+});
+map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+
+function setBase(b) {
+  if (!BASES[b]) b = 'topo';
+  base = b;
+  for (const k of Object.keys(BASES)) if (map.getLayer(k)) map.setLayoutProperty(k, 'visibility', k === b ? 'visible' : 'none');
+  if (map.getLayer('hill')) map.setPaintProperty('hill', 'hillshade-exaggeration', b === 'orto' ? 0 : 0.25);
+  document.querySelectorAll('#bases button').forEach(x => x.classList.toggle('on', x.dataset.b === b));
+}
+function setExag(e) {
+  exag = e;
+  map.setTerrain({ source: 'dem', exaggeration: e });
+  const next = EXAG[(EXAG.indexOf(e) + 1) % EXAG.length];
+  document.getElementById('exag').textContent = '×' + String(next).replace('.', ',');
+}
+function apply() {
+  if (!ready || !data) return;
+  const lines = [], pts = [];
+  for (const r of data.routes || []) for (const s of r.segs || []) if (s.length > 1)
+    lines.push({ type: 'Feature', properties: { color: r.kind === 'track' ? '#9C4A27' : '#1E5AA8' }, geometry: { type: 'LineString', coordinates: s.map(p => [p[1], p[0]]) } });
+  for (const p of data.points || []) pts.push({ type: 'Feature', properties: { color: p.color || '#2F5D46', me: false }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } });
+  if (data.me) pts.push({ type: 'Feature', properties: { color: '#C8643B', me: true }, geometry: { type: 'Point', coordinates: [data.me[1], data.me[0]] } });
+  map.getSource('lines').setData({ type: 'FeatureCollection', features: lines });
+  map.getSource('pts').setData({ type: 'FeatureCollection', features: pts });
+  document.getElementById('me').hidden = !data.me;
+}
+window.setData = d => {
+  data = d || {};
+  if (data.base) setBaseWhenReady(data.base);
+  if (data.center) map.jumpTo({ center: [data.center[1], data.center[0]], zoom: Math.min(data.zoom || map.getZoom(), 15.5) });
+  apply();
+};
+function setBaseWhenReady(b) { if (ready) setBase(b); else params.base = b; }
+
+map.on('load', () => {
+  ready = true;
+  setBase(params.base || base);
+  setExag(1.5);
+  apply();
+});
+
+document.getElementById('close').onclick = () => {
+  if (window.Avanzada && Avanzada.close) Avanzada.close();
+  else if (window.parent !== window) window.parent.postMessage('cerrar3d', '*');
+  else history.back();
+};
+document.getElementById('north').onclick = () => map.easeTo({ bearing: 0, duration: 600 });
+document.getElementById('tilt').onclick = () => map.easeTo({ pitch: map.getPitch() > 20 ? 0 : 62, duration: 700 });
+document.getElementById('exag').onclick = () => setExag(EXAG[(EXAG.indexOf(exag) + 1) % EXAG.length]);
+document.getElementById('me').onclick = () => data && data.me && map.easeTo({ center: [data.me[1], data.me[0]], zoom: 15, duration: 900 });
+document.querySelectorAll('#bases button').forEach(b => b.onclick = () => setBase(b.dataset.b));
+setTimeout(() => { const h = document.getElementById('hint'); h.style.opacity = 0; setTimeout(() => h.remove(), 700); }, 6000);
+})();
+</script>
+</body>
+</html>

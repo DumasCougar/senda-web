@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.19';
+const APP_VERSION = '1.0.20';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -611,15 +611,81 @@ const USER_CATS = [
   { c: '#8E1F1F', g: '⚠', l: 'Peligro' }, { c: '#5B7F2A', g: '△', l: 'Zona de acampada' },
   { c: '#2F5D46', g: '●', l: 'Otro' }
 ];
-let points = store.get('points', []);
+// Puntos de cada usuario: se guardan como u.<id>.points y se sincronizan con Supabase (tabla points)
+let points = [];
 const pointLayer = L.layerGroup().addTo(map);
-function savePoints() { store.set('points', points); drawPoints(); }
+const pKey = () => 'u.' + (session?.user?.id || '') + '.points';
+function savePoints() {
+  if (!session?.user?.id) { drawPoints(); return; }
+  store.set(pKey(), points); drawPoints(); syncPoints();
+}
+function loadPoints() {
+  points = [];
+  const me = session?.user?.id;
+  if (me) {
+    points = store.get(pKey(), []);
+    // Puntos de antes de la 1.0.20 (por dispositivo): pasan al primer usuario que entra
+    const old = store.get('points', null);
+    if (old && old.length) { const ids = new Set(points.map(p => p.id)); old.forEach(p => { if (!ids.has(p.id)) points.push(p); }); store.set(pKey(), points); }
+    if (old) localStorage.removeItem('senda.points');
+  }
+  drawPoints();
+  if (me) syncPoints();
+}
+const pSig = p => JSON.stringify([p.lat, p.lon, p.title, p.note, p.cat, p.time]);
+let pSyncing = null;
+function syncPoints() {
+  if (!pSyncing) pSyncing = doSyncPoints().catch(err => console.warn('Sincronización de puntos:', err)).finally(() => { pSyncing = null; });
+  return pSyncing;
+}
+async function doSyncPoints() {
+  const me = session?.user?.id;
+  if (!me || !navigator.onLine) return;
+  const sk = 'u.' + me + '.psync';
+  const synced = store.get(sk, {});            // id → firma de lo último sincronizado
+  // 1) Subir nuevos, cambiados y borrados
+  const ups = [];
+  const here = new Set();
+  for (const p of points) {
+    here.add(p.id);
+    if (synced[p.id] !== pSig(p)) ups.push({ id: p.id, lat: p.lat, lon: p.lon, title: p.title || '', note: p.note || '', cat: p.cat | 0, time: p.time || 0, deleted: false });
+  }
+  for (const id of Object.keys(synced)) if (!here.has(id)) ups.push({ id, deleted: true });
+  if (ups.length) {
+    // PostgREST pide las mismas columnas en todas las filas de un envío
+    const full = ups.filter(u => !u.deleted), gone = ups.filter(u => u.deleted);
+    if (full.length) await api('/rest/v1/points?on_conflict=user_id,id', { method: 'POST', body: full, prefer: 'resolution=merge-duplicates,return=minimal' });
+    if (gone.length) await api('/rest/v1/points?on_conflict=user_id,id', { method: 'POST', body: gone, prefer: 'resolution=merge-duplicates,return=minimal' });
+    if (session?.user?.id !== me) return;
+    for (const u of full) { const p = points.find(q => q.id === u.id); if (p) synced[p.id] = pSig(p); }
+    for (const u of gone) delete synced[u.id];
+    store.set(sk, synced);
+  }
+  // 2) Bajar lo hecho en otros dispositivos
+  const since = store.get('u.' + me + '.psince', null);
+  let q = '/rest/v1/points?select=*&order=updated_at.asc';
+  if (since) q += '&updated_at=gt.' + encodeURIComponent(new Date(new Date(since) - 60000).toISOString());
+  const rows = await api(q);
+  if (session?.user?.id !== me) return;
+  let last = since, changed = false;
+  for (const r of rows || []) {
+    last = r.updated_at;
+    const i = points.findIndex(p => p.id === r.id);
+    if (i >= 0 && synced[r.id] !== pSig(points[i])) continue;   // cambiado aquí: manda lo de aquí
+    if (r.deleted) { if (i >= 0) { points.splice(i, 1); changed = true; } delete synced[r.id]; continue; }
+    const p = { id: r.id, lat: r.lat, lon: r.lon, title: r.title, note: r.note, cat: r.cat, time: +r.time };
+    if (i >= 0) { if (pSig(points[i]) === pSig(p)) continue; points[i] = p; } else points.push(p);
+    synced[r.id] = pSig(p); changed = true;
+  }
+  store.set(sk, synced);
+  if (last) store.set('u.' + me + '.psince', last);
+  if (changed) { store.set(pKey(), points); drawPoints(); }
+}
 function drawPoints() {
   pointLayer.clearLayers();
   points.forEach(p => L.marker([p.lat, p.lon], { icon: pinIcon(USER_CATS[p.cat] || USER_CATS[6], true), keyboard: false })
     .on('click', () => pointDialog(p)).addTo(pointLayer));
 }
-drawPoints();
 map.on('contextmenu', e => addPointDialog(e.latlng));
 function addPointDialog(ll) {
   openSheet('Marcar punto', `
@@ -1047,7 +1113,7 @@ async function loadProfile() {
 function logout(msg) {
   const s = session; session = null; profile = null;
   store.set('session', null); store.set('profile', null);
-  routes = []; drawRoutes();   // las rutas son de cada usuario: fuera del mapa al salir
+  routes = []; drawRoutes(); points = []; drawPoints();   // rutas y puntos son de cada usuario: fuera del mapa al salir
   if (s) fetch(SUPA + '/auth/v1/logout', { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + s.access_token } }).catch(() => {});
   showLogin(msg);
 }
@@ -1064,7 +1130,7 @@ $('loginForm').addEventListener('submit', async e => {
     saveSession(await authFetch('/auth/v1/token?grant_type=password', { email: $('lEmail').value.trim(), password: $('lPass').value }));
     const p = await loadProfile();
     if (!p || !p.approved) { logout('Tu cuenta no tiene acceso. Pídeselo al administrador.'); }
-    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); loadRoutes(); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); loadRoutes(); loadPoints(); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
       : /invalid/i.test(err.message) ? 'Correo o contraseña incorrectos.' : err.message;
@@ -1509,6 +1575,7 @@ $('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, 
   { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', color: '#1E5AA8', fn: () => $('fileGpx').click() },
   { label: 'Mis rutas', icon: '〰', color: '#1E5AA8', fn: () => library('route') },
   { label: 'Mis recorridos grabados', icon: '◷', color: '#9C4A27', fn: () => library('track') },
+  { label: 'Vista 3D del relieve', sub: 'Montañas en relieve con tus rutas · necesita conexión', icon: '⛰', color: '#C8643B', fn: open3d },
   { label: 'Mis puntos marcados', icon: '⚑', color: '#2F5D46', fn: pointsList },
   { label: 'Exportar mis puntos (GPX)', icon: '⇪', color: '#2F5D46', fn: () => points.length
       ? shareGpx('Mis puntos Avanzada', gpxXml('Mis puntos Avanzada', [], points.map(p => ({ lat: p.lat, lon: p.lon, name: p.title, desc: [(USER_CATS[p.cat] || {}).l, p.note].filter(Boolean).join(' · ') }))))
@@ -1520,6 +1587,47 @@ $('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, 
   ...(isAdmin() ? [{ label: 'Usuarios', sub: 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel }] : []),
   { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet }
 ]));
+// ------------------------------------------------------------------ vista 3D (vista3d.html, también la usa la app Android)
+function open3d() {
+  if (!navigator.onLine) return alertSheet('Vista 3D', 'La vista 3D necesita conexión para bajar el relieve. El mapa normal sigue funcionando sin cobertura.');
+  closeSheet();
+  const c = map.getCenter();
+  const data = {
+    center: [c.lat, c.lng], zoom: map.getZoom() - 0.5, base: baseKey === 'militar' ? 'topo' : baseKey, me,
+    routes: routes.filter(r => r.visible).map(r => ({ kind: r.kind, segs: r.segs.map(s => s.map(p => [p[0], p[1]])) })),
+    points: points.map(p => ({ lat: p.lat, lon: p.lon, color: (USER_CATS[p.cat] || USER_CATS[6]).c }))
+  };
+  const f = document.createElement('iframe');
+  f.id = 'v3d'; f.title = 'Vista 3D';
+  f.src = 'vista3d.html#' + encodeURIComponent(JSON.stringify({ center: data.center, zoom: data.zoom, base: data.base }));
+  f.onload = () => { try { f.contentWindow.setData(data); } catch {} };
+  document.body.appendChild(f);
+}
+window.addEventListener('message', e => { if (e.data === 'cerrar3d') $('v3d')?.remove(); });
+
+// ------------------------------------------------------------------ aviso de versión nueva
+// version.json dice cuál es la última versión publicada (web y app Android).
+async function checkUpdate() {
+  if (!navigator.onLine || $('upd')) return;
+  try {
+    const v = await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json();
+    const n = s => String(s || '').split('.').map(x => +x || 0).reduce((a, x) => a * 1000 + x, 0);
+    if (n(v.web) <= n(APP_VERSION)) return;
+    const b = document.createElement('div');
+    b.id = 'upd';
+    b.innerHTML = `<span>Hay una versión nueva de Avanzada <b>${esc(v.web)}</b>${v.novedades ? `<small>${esc(v.novedades)}</small>` : ''}</span><button>Actualizar</button><i title="Ahora no">✕</i>`;
+    b.querySelector('button').onclick = async () => {
+      try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch {}
+      location.reload();
+    };
+    b.querySelector('i').onclick = () => b.remove();
+    document.body.appendChild(b);
+  } catch {}
+}
+setTimeout(checkUpdate, 4000);
+setInterval(checkUpdate, 30 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+
 function pointsList() {
   if (!points.length) return alertSheet('Mis puntos', 'Mantén pulsado el mapa para marcar un punto.');
   listSheet('Mis puntos', [...points].sort((a, b) => b.time - a.time).map(p => ({
@@ -1569,13 +1677,14 @@ FUENTES
 · Topográfico, mapa base y ortofoto: © Instituto Geográfico Nacional / CNIG (CC BY 4.0).
 · Mapa militar: © Ministerio de Defensa, Centro Geográfico del Ejército. Uso personal.
 · Rutas señalizadas: waymarkedtrails.org, datos © colaboradores de OpenStreetMap.
+· Vista 3D: relieve de Mapzen/AWS Terrain Tiles; motor MapLibre GL (licencia BSD).
 · Alojamiento, refugios y sitios: © colaboradores de OpenStreetMap (ODbL).`;
 
 // ------------------------------------------------------------------ arranque
 if (session) verifyAccess(); else showLogin();
-window.addEventListener('online', () => { verifyAccess(); syncRoutes(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncRoutes(); });
-loadPois(); loadRoutes();
+window.addEventListener('online', () => { verifyAccess(); syncRoutes(); syncPoints(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncRoutes(); syncPoints(); } });
+loadPois(); loadRoutes(); loadPoints();
 drawZones(); checkUnsaved();
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
 if (navigator.permissions) navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') startWatch(); }).catch(() => {});

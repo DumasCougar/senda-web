@@ -1,7 +1,7 @@
 // Guarda la propia app para que abra sin conexión. Los mapas los guarda app.js.
-const VERSION = 'senda-app-v19';
+const VERSION = 'senda-app-v20';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
-  'vendor/leaflet.js', 'vendor/leaflet.css', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/logo.png', 'data/municipios.json', 'icons/favicon-32.png', 'icons/favicon-16.png', 'icons/topo.png'];
+  'vendor/leaflet.js', 'vendor/leaflet.css', 'vista3d.html', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/logo.png', 'data/municipios.json', 'icons/favicon-32.png', 'icons/favicon-16.png', 'icons/topo.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

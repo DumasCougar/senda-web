@@ -151,3 +151,28 @@ create trigger routes_touch before insert or update on public.routes
   for each row execute function public.routes_touch();
 
 grant select, insert, update on public.routes to authenticated;
+
+-- ============================================================================
+-- Puntos marcados por cada usuario (v1.0.20)
+create table if not exists public.points (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  id text not null,
+  lat double precision not null default 0,
+  lon double precision not null default 0,
+  title text not null default '',
+  note text not null default '',
+  cat int not null default 6,
+  time bigint not null default 0,
+  deleted boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+create index if not exists points_user_updated on public.points (user_id, updated_at);
+alter table public.points enable row level security;
+drop policy if exists "solo mis puntos" on public.points;
+create policy "solo mis puntos" on public.points
+  for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop trigger if exists points_touch on public.points;
+create trigger points_touch before insert or update on public.points
+  for each row execute function public.routes_touch();
+grant select, insert, update on public.points to authenticated;
