@@ -156,6 +156,9 @@ body.navon .searchpill{display:none}
 .mtotal{display:block;font-size:24px;line-height:1.1;color:#E65100;margin-bottom:2px}
 .mlabel{background:#fff;border:2px solid #E65100;border-radius:10px;padding:1px 6px;font:700 12px/1.3 system-ui,sans-serif;color:#8A3A00;white-space:nowrap;box-shadow:0 1px 3px #0004}
 .reslist{max-height:52vh;overflow:auto}
+#viaf{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:1900;background:var(--cream)}
+.viapin{width:46px;height:26px;border-radius:13px;border:2px solid #fff;display:grid;place-items:center;color:#fff;font:800 12.5px/1 system-ui,sans-serif;box-shadow:0 1px 4px #0006;white-space:nowrap}
+.viapin.foto{border-color:#FFB300}
 #v3d{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2000;background:#FBF7F0}
 #upd{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:1500;display:flex;align-items:center;gap:12px;
   max-width:calc(100% - 24px);padding:10px 12px 10px 16px;background:#FBF7F0;color:#1B3352;border:1px solid #E4DACB;border-left:5px solid #C8643B;

@@ -1,7 +1,7 @@
 {
-  "web": "1.0.20",
-  "android": 21,
-  "android_nombre": "1.0.21",
+  "web": "1.0.21",
+  "android": 22,
+  "android_nombre": "1.0.22",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Tus rutas, recorridos y puntos van con tu usuario en todos tus dispositivos. Nueva vista 3D del relieve."
+  "novedades": "Vías de escalada en el mapa, con su ficha y el dibujo de la vía sobre la pared. Puedes añadir las tuyas con foto."
 }

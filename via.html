@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Avanzada · Vía de escalada</title>
+<style>
+:root{--cream:#f7f2e6;--line:#d9cdb4;--forest:#2f5d46;--terra:#b4532d;--ink:#2b2a26;--soft:#645d51;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%;background:var(--cream);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--terra);outline-offset:2px}
+main{max-width:640px;margin:0 auto;padding:calc(10px + var(--st)) 16px calc(96px + var(--sb))}
+.head{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.grade{flex:none;min-width:60px;height:60px;padding:0 10px;border-radius:14px;display:grid;place-content:center;text-align:center;color:#fff;font-size:24px;font-weight:800;line-height:1}
+.grade small{display:block;font-size:11px;font-weight:600;margin-top:3px}
+.head h1{font-size:22px;line-height:1.15;margin:0;overflow-wrap:anywhere}
+.head p{margin:2px 0 0;color:var(--soft);font-size:14px}
+.head .tx{flex:1;min-width:0}
+.x{flex:none;width:46px;height:46px;border-radius:50%;border:1.5px solid var(--line);background:#fff;font-size:18px}
+.wall{position:relative;border-radius:16px;overflow:hidden;border:1.5px solid var(--line);background:#e9e1cd}
+.scroll{overflow:auto;max-height:72vh;-webkit-overflow-scrolling:touch}
+.stage{position:relative;width:100%;line-height:0}
+.stage img{width:100%;height:auto;display:block}
+.stage svg{position:absolute;inset:0;width:100%;height:100%}
+.zoom{position:absolute;right:10px;bottom:10px;height:40px;min-width:48px;border-radius:20px;border:1.5px solid var(--line);background:#fffffff0;font-weight:700}
+.empty{padding:26px 18px;text-align:center}
+.empty p{margin:0 0 14px;color:var(--soft)}
+.cap{font-size:12.5px;color:var(--soft);margin:6px 2px 0}
+.cap a,.src a{color:#1b4f8f}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin:8px 2px 0}
+.legend i{display:inline-block;width:13px;height:13px;border-radius:50%;border:2.5px solid var(--terra);background:#fff;vertical-align:-2px;margin-right:5px}
+.legend i.a{border-radius:2px;background:var(--terra)}
+.legend i.s{background:#2E7D32;border-color:#2E7D32}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.b{border:1.5px solid var(--line);background:#fff;border-radius:14px;padding:10px 15px;min-height:46px;font-weight:600}
+.b.main{background:var(--forest);border-color:var(--forest);color:#fff}
+.b.danger{color:#a3271d}
+h2{font-size:16px;margin:22px 0 4px}
+dl{margin:0;display:grid;grid-template-columns:minmax(104px,36%) 1fr}
+dt,dd{margin:0;padding:9px 0;border-bottom:1px solid var(--line)}
+dt{color:var(--soft);padding-right:10px}
+dd{font-weight:600;overflow-wrap:anywhere}
+dd.no{font-weight:400;color:var(--soft);font-style:italic}
+dd small{display:block;font-weight:400;color:var(--soft)}
+.alert{border-radius:12px;padding:10px 13px;margin:12px 0;background:#fdeceb;border:1.5px solid #c0392b;color:#7d1d14}
+.note{border-radius:12px;padding:10px 13px;margin-top:16px;background:#fff6e2;border:1.5px solid #d9a441;font-size:14.5px}
+.vias{display:grid;gap:7px;margin-top:6px}
+.vias button{display:flex;align-items:center;gap:11px;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:13px;padding:7px 11px 7px 7px;min-height:50px;font-weight:600}
+.vias b{flex:none;min-width:48px;padding:7px 6px;border-radius:9px;color:#fff;text-align:center;font-size:14px;line-height:1.1}
+.vias small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+.src{font-size:12.5px;color:var(--soft);margin-top:18px}
+.foot{position:fixed;left:0;right:0;bottom:0;background:var(--cream);border-top:1.5px solid var(--line);padding:10px 16px calc(10px + var(--sb));display:flex;gap:8px;justify-content:center}
+.foot .b{flex:1;max-width:310px}
+label{display:block;font-size:13.5px;color:var(--soft);margin:12px 0 4px}
+input,select,textarea{width:100%;font-size:16px;padding:11px 12px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
+textarea{min-height:80px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+#draw{position:fixed;inset:0;background:var(--cream);z-index:10;display:flex;flex-direction:column;padding-top:var(--st)}
+#draw header{padding:10px 14px;display:flex;align-items:center;gap:10px}
+#draw header p{margin:0;flex:1;font-size:15px;font-weight:600}
+#draw .scroll{flex:1;max-height:none;background:#e9e1cd}
+#draw .stage{cursor:crosshair;touch-action:pan-x pan-y}
+#draw footer{padding:10px 12px calc(10px + var(--sb));border-top:1.5px solid var(--line)}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tools .b{padding:8px 4px}
+.tools [aria-pressed=true]{background:var(--terra);border-color:var(--terra);color:#fff}
+.near{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:6px}
+.near button{padding:0;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;height:96px;background:#fff}
+.near img{width:100%;height:100%;object-fit:cover;display:block}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="foot" class="foot" hidden></div>
+<section id="draw" aria-label="Dibujar la vía" hidden>
+  <header><p id="dHint"></p><button class="x" id="dClose" aria-label="Cancelar el dibujo">✕</button></header>
+  <div class="scroll"><div class="stage" id="dStage"></div></div>
+  <footer>
+    <div class="tools" role="group" aria-label="Qué marcas al tocar">
+      <button class="b" data-c="" aria-pressed="true">Línea</button>
+      <button class="b" data-c="B" aria-pressed="false">Chapa</button>
+      <button class="b" data-c="A" aria-pressed="false">Reunión</button>
+    </div>
+    <div class="row">
+      <button class="b" id="dUndo">Deshacer</button><button class="b" id="dZoom">Ampliar</button>
+      <button class="b main" id="dSave" style="flex:1">Guardar vía</button>
+    </div>
+  </footer>
+</section>
+<input id="file" type="file" accept="image/*" hidden>
+<script src="escalada.js"></script>
+<script>
+(() => {
+'use strict';
+// Ficha de una vía. El mapa (web o Android) manda los datos con setData({...}) y recibe mensajes con send().
+const $ = id => document.getElementById(id), E = Escalada;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const send = o => window.Avanzada ? Avanzada.msg(JSON.stringify(o)) : parent.postMessage({ avanzada: o }, location.origin);
+let D = null;      // { foco, modo, items: [{id,lat,lon,k,t,m,ts,dl,own,mia:{t,foto,path}}], fotos: {pid: dataURL} }
+let V = null;      // vía en pantalla
+const tags = v => ({ ...v.t, ...(v.mia?.t || {}) });
+const eff = v => ({ ...v, t: tags(v) });
+const foto = pid => !pid ? '' : D.fotos?.[pid] || (window.Avanzada && Avanzada.foto ? Avanzada.foto(pid) : '');
+const num = s => { const n = parseFloat(String(s ?? '').replace(',', '.')); return isFinite(n) ? n : null; };
+const fecha = x => { const d = new Date(x); return isNaN(d) ? '' : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }); };
+const si = v => v && v !== 'no';
+function dist(a, b) { const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos(a.lat * r), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371000; }
+
+const TIPOS = [['sport', 'Deportiva (equipada)'], ['trad', 'Clásica (lleva tu material)'], ['boulder', 'Bloque'], ['toprope', 'Cuerda por arriba'], ['aid', 'Artificial'], ['ice', 'Hielo'], ['mixed', 'Mixto'], ['deepwater', 'Psicobloc']];
+const ROCAS = { limestone: 'Caliza', granite: 'Granito', sandstone: 'Arenisca', conglomerate: 'Conglomerado', basalt: 'Basalto', gneiss: 'Gneis', quartzite: 'Cuarcita', slate: 'Pizarra', schist: 'Esquisto', marble: 'Mármol', dolomite: 'Dolomía', rhyolite: 'Riolita', porphyry: 'Pórfido' };
+const ORI = { N: 'Norte', NE: 'Noreste', E: 'Este', SE: 'Sureste', S: 'Sur', SW: 'Suroeste', W: 'Oeste', NW: 'Noroeste' };
+const INCL = { slab: 'Placa tumbada', vertical: 'Vertical', overhang: 'Desplome', roof: 'Techo', traverse: 'Travesía' };
+const PELIGRO = { loose_rock: 'Roca suelta', rockfall_zone: 'Caída de piedras', wet: 'Suele estar mojada', vegetation: 'Vegetación en la vía', missing_anchor: 'No tiene reunión', unstable_anchor: 'Reunión en mal estado', animal_nest: 'Nidos', death_fall_zone: 'Caída muy peligrosa', bad_protection: 'Mala protección', dirty_rock: 'Roca sucia', slippery_rock: 'Roca resbaladiza', first_bolt_high: 'Primera chapa alta', long_runout: 'Mucha distancia entre seguros' };
+const GRADOS = ['3', '4a', '4b', '4c', '5a', '5b', '5c', ...['6', '7', '8', '9'].flatMap(n => ['a', 'b', 'c'].flatMap(l => [n + l, n + l + '+']))];
+const tipo = t => TIPOS.filter(([k]) => si(t['climbing:' + k])).map(([, l]) => l).join(', ');
+
+// ------------------------------------------------------------ dibujo
+const NS = 'http://www.w3.org/2000/svg';
+function pintar(stage, trazos) {      // trazos: [{p: puntos, yo: bool, n: nombre}]
+  stage.querySelector('svg')?.remove();
+  const img = stage.querySelector('img'), w = stage.clientWidth, h = img.clientHeight;
+  if (!w || !h) return;
+  const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', `0 0 ${w} ${h}`); s.setAttribute('aria-hidden', 'true');
+  const add = (n, a, txt) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (txt) e.textContent = txt; s.appendChild(e); };
+  const z = Math.min(1.5, Math.max(1, w / 420));
+  for (const t of [...trazos].sort((a, b) => !!a.yo - !!b.yo)) {
+    if (!t.p.length) continue;
+    const xy = t.p.map(p => [p.x * w, p.y * h]), d = xy.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
+    const l = { points: d, fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+    add('polyline', { ...l, stroke: '#fff', 'stroke-width': (t.yo ? 7 : 4) * z, opacity: t.yo ? 1 : .7 });
+    add('polyline', { ...l, stroke: t.yo ? '#E8501C' : '#4a5664', 'stroke-width': (t.yo ? 4 : 2) * z, opacity: t.yo ? 1 : .85 });
+    if (!t.yo) { add('text', { x: xy[0][0], y: Math.min(h - 4, xy[0][1] + 14), 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#2b2a26', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }, t.n || ''); continue; }
+    t.p.forEach((p, i) => {
+      const [x, y] = xy[i];
+      if (p.c === 'A') add('rect', { x: x - 7 * z, y: y - 7 * z, width: 14 * z, height: 14 * z, fill: '#E8501C', stroke: '#fff', 'stroke-width': 2.5 * z });
+      else if (p.c) add('circle', { cx: x, cy: y, r: 5.5 * z, fill: '#fff', stroke: '#E8501C', 'stroke-width': 3 * z });
+    });
+    add('circle', { cx: xy[0][0], cy: xy[0][1], r: 8 * z, fill: '#2E7D32', stroke: '#fff', 'stroke-width': 2.5 * z });
+  }
+  stage.appendChild(s);
+}
+// Foto y trazo de la vía: primero los tuyos, si no los de OpenStreetMap
+function pared(v) {
+  const otras = D.items.filter(o => o.id !== v.id && o.k === 'via').map(eff), g = o => E.grado(o.t)?.g || '';
+  if (v.mia?.foto && foto(v.mia.foto)) return { src: foto(v.mia.foto), mia: true, trazos: [{ p: E.leerTrazo(v.mia.path), yo: true },
+    ...otras.filter(o => o.mia?.foto === v.mia.foto).map(o => ({ p: E.leerTrazo(o.mia.path), n: g(o) }))] };
+  const f = E.fotosOsm(v.t)[0] || (v.k !== 'via' && otras.flatMap(o => E.fotosOsm(o.t))[0]);
+  if (f) return { file: f.f, trazos: [{ p: v.k === 'via' ? f.p : [], yo: true },
+    ...otras.map(o => ({ p: E.fotosOsm(o.t).find(q => q.f === f.f)?.p || [], n: g(o) }))] };
+  if (/^https:\/\/.+\.(jpe?g|png|webp)(\?.*)?$/i.test(v.t.image || '')) return { src: v.t.image, url: v.t.image, trazos: [] };
+  return null;
+}
+async function cargarCommons(file, img, cap) {
+  const pag = 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(file.replace(/ /g, '_'));
+  const link = txt => { cap.innerHTML = `Foto: <a href="${pag}" target="_blank" rel="noopener">${esc(txt)}</a>`; };
+  link('Wikimedia Commons, autor y licencia');
+  try {
+    const r = await fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1280&titles=' + encodeURIComponent(file));
+    const ii = Object.values((await r.json()).query.pages)[0].imageinfo[0], m = ii.extmetadata || {};
+    img.src = ii.thumburl || ii.url;
+    const autor = new DOMParser().parseFromString(m.Artist?.value || '', 'text/html').body.textContent.trim();
+    if (autor || m.LicenseShortName) link([autor, m.LicenseShortName?.value, 'Wikimedia Commons'].filter(Boolean).join(' · '));
+  } catch { img.src = 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(file.replace(/^File:/i, '')) + '?width=1280'; }
+}
+
+// ------------------------------------------------------------ ficha
+function ver() {
+  const v = eff(V), t = v.t, via = v.k === 'via', gr = E.grado(t), mios = V.mia?.t || {};
+  const sector = D.items.find(o => o.k === 'sector' && o.m?.includes(v.id));
+  const w = pared(v);
+  const R = [];      // [etiqueta, valor, aclaración, claves]
+  const L = num(t['climbing:length']), ch = num(t['climbing:bolts']), la = num(t['climbing:pitches']) || (si(t['climbing:multipitch']) ? null : 1);
+  const dep = si(t['climbing:sport']), blo = si(t['climbing:boulder']);
+  if (via) {
+    R.push(['Grado', gr && gr.g + (E.nombreSistema(gr.s) ? ` (${E.nombreSistema(gr.s)})` : ''), '', Object.keys(t).filter(k => k.startsWith('climbing:grade'))]);
+    R.push(['Tipo', tipo(t), '', TIPOS.map(([k]) => 'climbing:' + k)]);
+    R.push(['Altura', L && `${L} m`, '', ['climbing:length']]);
+    if (!blo) {
+      if (la !== 1 || t['climbing:pitches']) R.push(['Largos', la || 'Varios', '', ['climbing:pitches']]);
+      R.push(['Chapas', ch != null && String(ch), ch ? `${ch} cintas, una por chapa, más el material de la reunión` : '', ['climbing:bolts']]);
+      R.push(['Reunión', t['av:reunion'] || (si(t['climbing:hazard:missing_anchor']) ? 'No tiene' : w?.trazos.some(x => x.yo && x.p.some(p => p.c === 'A')) ? 'Marcada en la foto' : ''), '', ['av:reunion']]);
+      R.push(['Cuerda', t['av:cuerda'] && t['av:cuerda'] + ' m', L && la === 1 && !t['av:cuerda'] ? `Para descolgarte necesitas más de ${Math.ceil(2 * L)} m (el doble de la altura) y un nudo en la punta` : '', ['av:cuerda']]);
+    }
+    if (t['av:material']) R.push(['Material', t['av:material'], '', ['av:material']]);
+  } else {
+    const n = num(t['climbing:routes']) || D.items.filter(o => o.k === 'via' && v.m?.includes(o.id)).length;
+    if (n) R.push(['Vías', n]);
+    if (gr) R.push(['Grados', gr.g + (E.nombreSistema(gr.s) ? ` (${E.nombreSistema(gr.s)})` : '')]);
+    if (tipo(t)) R.push(['Tipo', tipo(t)]);
+    if (t['climbing:length']) R.push(['Altura', t['climbing:length'] + ' m']);
+  }
+  const roca = t['climbing:rock'], ori = t['climbing:orientation'];
+  if (roca) R.push(['Roca', ROCAS[roca] || roca, '', ['climbing:rock']]);
+  if (ori) R.push(['Orientación', ORI[ori] || ori, '', ['climbing:orientation']]);
+  const inc = Object.keys(INCL).filter(k => si(t['climbing:inclination:' + k])).map(k => INCL[k]).join(', ');
+  if (inc) R.push(['Inclinación', inc]);
+  if (sector || t['av:sector']) R.push(['Sector', t['av:sector'] || E.titulo(eff(sector)), '', ['av:sector']]);
+  if (t.author) R.push(['Apertura', t.author]);
+  if (t.ele) R.push(['Altitud', t.ele + ' m']);
+  if (t.opening_hours) R.push(['Horario', t.opening_hours]);
+  const pel = Object.keys(PELIGRO).filter(k => si(t['climbing:hazard:' + k])).map(k => PELIGRO[k] + (num(t['climbing:hazard:' + k]) ? ` (${num(t['climbing:hazard:' + k])} m)` : ''));
+  const st = sector ? tags(sector) : {}, rk = 'climbing:restriction', rt = rk + ':time_description';   // los cierres suelen estar puestos en el sector
+  const restr = si(t[rk]) || t[rt] || si(st[rk]) || st[rt], restrTxt = t[rt] || st[rt];
+  const web = t.website || t['contact:website'] || t.url || t['climbing:url:thecrag'];
+  const lista = via ? D.items.filter(o => o.k === 'via' && o.id !== v.id).map(o => ({ o, d: dist(v, o) })).sort((a, b) => a.d - b.d).slice(0, 12)
+    : D.items.filter(o => o.id !== v.id).map(o => ({ o, d: dist(v, o) }));
+  const trazo = w?.trazos.some(x => x.yo && x.p.length);
+
+  $('app').innerHTML = `
+    <div class="head">
+      ${via ? `<div class="grade" style="background:${E.color(t)}">${esc(gr ? gr.g : '?')}${!gr || E.nombreSistema(gr.s) ? `<small>${gr ? esc(E.nombreSistema(gr.s)) : 'sin grado'}</small>` : ''}</div>` : ''}
+      <div class="tx"><h1>${esc(E.titulo(v))}</h1><p>${esc(via ? [tipo(t), sector && E.titulo(eff(sector))].filter(Boolean).join(' · ') || 'Vía de escalada' : E.subtitulo(v))}</p></div>
+      <button class="x" id="cerrar" aria-label="Volver al mapa">✕</button>
+    </div>
+    ${restr ? `<div class="alert"><b>Acceso regulado.</b> ${esc(restrTxt || 'Consulta si se puede escalar antes de ir.')}</div>` : ''}
+    ${w ? `<div class="wall"><div class="scroll"><div class="stage" id="stage"><img id="pImg" alt="Pared de ${esc(E.titulo(v))}"></div></div><button class="zoom" id="zoom">Ampliar</button></div>
+      <p class="cap" id="cap">${w.mia ? 'Foto y dibujo tuyos' : ''}</p>
+      ${trazo ? `<div class="legend"><span><i class="s"></i>Inicio</span><span><i></i>Chapa o seguro</span><span><i class="a"></i>Reunión</span></div>` : via ? '<p class="cap">Esta foto no tiene la vía dibujada.</p>' : ''}`
+    : via ? `<div class="wall empty"><p>Aún no hay foto de esta pared. Pon una y dibuja la vía encima con el dedo.</p><button class="b main" id="pon">Poner foto y dibujar</button></div>` : ''}
+    ${via ? `<div class="row">${w ? `<button class="b" id="dib">${w.mia ? 'Editar dibujo' : 'Dibujar la vía en mi foto'}</button>` : ''}<button class="b" id="edit">Editar datos</button>${V.mia ? `<button class="b danger" id="borrar">${V.own ? 'Borrar vía' : 'Quitar lo mío'}</button>` : ''}</div>` : ''}
+    ${pel.length ? `<div class="alert"><b>Peligros señalados:</b> ${esc(pel.join(', '))}</div>` : ''}
+    ${R.length ? `<h2>Datos</h2><dl>${R.map(([a, b, c, ks]) => { const mio = !V.own && (ks || []).some(k => k in mios);
+      return `<dt>${a}</dt><dd class="${b ? '' : 'no'}">${b ? esc(b) : 'Sin datos'}${c ? `<small>${esc(c)}</small>` : ''}${mio ? '<small>Dato tuyo</small>' : ''}</dd>`; }).join('')}</dl>` : ''}
+    ${t.description ? `<h2>Descripción</h2><p>${esc(t.description)}</p>` : ''}
+    ${t['av:nota'] ? `<h2>Mis notas</h2><p style="white-space:pre-line">${esc(t['av:nota'])}</p>` : ''}
+    ${/^https?:\/\//.test(web || '') ? `<p><a href="${esc(web)}" target="_blank" rel="noopener">Más información</a></p>` : ''}
+    <h2>${via ? 'Inicio de la vía' : 'Ubicación'}</h2><p style="margin:2px 0">${v.lat.toFixed(6)}, ${v.lon.toFixed(6)}</p>
+    ${lista.length ? `<h2>${via ? 'Vías cercanas' : 'Aquí dentro'}</h2><div class="vias">${lista.map(({ o, d }) => { const q = eff(o), g = E.grado(q.t);
+      return `<button data-id="${esc(o.id)}"><b style="background:${o.k === 'via' ? E.color(q.t) : '#8A3B12'}">${o.k === 'via' ? esc(g ? g.g : '?') : '▲'}</b><span>${esc(E.titulo(q))}${via ? `<small>a ${Math.round(d)} m</small>` : ''}</span></button>`; }).join('')}</div>` : ''}
+    <div class="note"><b>Compruébalo en la pared.</b> El grado, las chapas y la reunión pueden estar mal o haber cambiado, y el GPS falla varios metros junto a la roca. Mira si hay cierres por nidificación antes de ir.</div>
+    <p class="src">${V.own ? 'Vía añadida por ti' + (V.mia?.time ? ' el ' + fecha(V.mia.time) : '') : `Datos: <a href="https://www.openstreetmap.org/${v.id.replace(/^(node|way|relation)/, '$1/')}" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL)${v.ts ? ' · última edición ' + fecha(v.ts) : ''}${v.dl ? ' · descargado ' + fecha(v.dl) : ''}`}.</p>`;
+  $('foot').hidden = false;
+  $('foot').innerHTML = `<button class="b main" id="ir">${via ? 'Ir al inicio de la vía' : 'Ir aquí'}</button>`;
+  const on = (id, f) => { const e = $(id); if (e) e.onclick = f; };
+  on('cerrar', () => send({ a: 'cerrar' }));
+  on('ir', () => send({ a: 'ir', id: V.id }));
+  on('pon', elegirFoto);
+  on('dib', () => w.mia ? dibujar(V.mia.foto, w.src, E.leerTrazo(V.mia.path)) : elegirFoto());
+  on('edit', () => editar(false));
+  on('borrar', () => preguntar(V.own ? '¿Borrar esta vía?' : '¿Quitar tu foto y tus datos?', V.own ? 'Se borra con su foto y su dibujo.' : 'Se quitan tu foto, tu dibujo y tus datos. Se queda lo de OpenStreetMap.', V.own ? 'Borrar vía' : 'Quitar', () => send({ a: 'borrar', id: V.id })));
+  document.querySelectorAll('.vias button').forEach(b => { b.onclick = () => send({ a: 'abrir', id: b.dataset.id }); });
+  if (w) {
+    const img = $('pImg'), st = $('stage'); let z = 1;
+    const p = () => pintar(st, w.trazos);
+    img.onload = p; repintar = p;
+    img.onerror = () => { $('cap').textContent = navigator.onLine ? 'No se ha podido cargar la foto.' : 'La foto necesita conexión.'; };
+    on('zoom', () => { z = z === 1 ? 2 : z === 2 ? 3 : 1; st.style.width = z * 100 + '%'; $('zoom').textContent = z === 3 ? 'Reducir' : 'Ampliar'; p(); });
+    if (w.file) cargarCommons(w.file, img, $('cap')); else img.src = w.src;
+  }
+  scrollTo(0, 0);
+}
+let repintar = null;
+addEventListener('resize', () => { if (!$('draw').hidden) pintarDibujo(); else repintar && $('stage') && repintar(); });
+
+function preguntar(tit, txt, ok, fn) {
+  repintar = null;
+  $('foot').hidden = true;
+  $('app').innerHTML = `<div class="head"><div class="tx"><h1>${esc(tit)}</h1></div></div><p>${esc(txt)}</p><div class="row"><button class="b" id="no">Cancelar</button><button class="b danger" id="si">${esc(ok)}</button></div>`;
+  $('no').onclick = ver; $('si').onclick = fn;
+}
+
+// ------------------------------------------------------------ datos a mano
+function editar(nueva) {
+  repintar = null;
+  const t = tags(V), g = E.grado(t), tp = TIPOS.find(([k]) => si(t['climbing:' + k]))?.[0] || '';
+  const gv = g && (g.s === 'french' || g.s === 'font') ? g.g.toLowerCase() : '';
+  const sel = (id, ops, val) => `<select id="${id}"><option value="">Sin datos</option>${(val && !ops.some(o => o[0] === val) ? [[val, val], ...ops] : ops).map(([a, b]) => `<option value="${esc(a)}"${a === val ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
+  const inp = (id, val, mode = 'decimal') => `<input id="${id}" inputmode="${mode}" autocomplete="off" value="${esc(val ?? '')}">`;
+  const REU = ['Descuelgue con cadena o anilla', 'Dos anclajes sin cadena', 'Natural (árbol, puente de roca)', 'No tiene'].map(x => [x, x]);
+  $('foot').hidden = false;
+  $('foot').innerHTML = '<button class="b" id="fNo">Cancelar</button><button class="b main" id="fOk">Guardar</button>';
+  $('app').innerHTML = `<div class="head"><div class="tx"><h1>${nueva ? 'Añadir vía' : 'Editar datos'}</h1><p>Inicio en ${V.lat.toFixed(5)}, ${V.lon.toFixed(5)}</p></div></div>
+    <label for="f_name">Nombre</label>${inp('f_name', t.name, 'text')}
+    <div class="two"><div><label for="f_g">Grado</label>${sel('f_g', GRADOS.map(x => [x, x]), gv)}</div><div><label for="f_tipo">Tipo</label>${sel('f_tipo', TIPOS, tp)}</div>
+    <div><label for="f_len">Altura (m)</label>${inp('f_len', t['climbing:length'])}</div><div><label for="f_bolts">Chapas</label>${inp('f_bolts', t['climbing:bolts'], 'numeric')}</div>
+    <div><label for="f_pit">Largos</label>${inp('f_pit', t['climbing:pitches'], 'numeric')}</div><div><label for="f_cue">Cuerda (m)</label>${inp('f_cue', t['av:cuerda'], 'numeric')}</div></div>
+    <label for="f_reu">Reunión</label>${sel('f_reu', REU, t['av:reunion'])}
+    <label for="f_mat">Otro material</label>${inp('f_mat', t['av:material'], 'text')}
+    <div class="two"><div><label for="f_roca">Roca</label>${sel('f_roca', Object.entries(ROCAS), t['climbing:rock'])}</div><div><label for="f_ori">Orientación</label>${sel('f_ori', Object.entries(ORI), t['climbing:orientation'])}</div></div>
+    <label for="f_sec">Sector o escuela</label>${inp('f_sec', t['av:sector'], 'text')}
+    <label for="f_nota">Notas</label><textarea id="f_nota">${esc(t['av:nota'] || '')}</textarea>
+    <p class="cap">Los grados de bloque (Fontainebleau) usan la misma lista.</p>`;
+  $('fNo').onclick = () => nueva ? send({ a: 'cerrar' }) : ver();
+  $('fOk').onclick = () => {
+    const f = id => $(id).value.trim(), n = { ...(V.mia?.t || {}) };
+    const pon = (k, val) => { if (val === String(V.t[k] ?? '')) delete n[k]; else n[k] = val; };
+    const nm = id => { const x = num(f(id)); return x == null || x < 0 ? '' : String(x); };
+    if (f('f_tipo') !== tp) TIPOS.forEach(([k]) => pon('climbing:' + k, f('f_tipo') === k ? 'yes' : ''));
+    if (f('f_g') !== gv || f('f_tipo') !== tp) {
+      Object.keys(n).filter(k => /^climbing:grade:(french|font)/.test(k)).forEach(k => delete n[k]);
+      if (f('f_g') || gv) { const b = f('f_tipo') === 'boulder'; pon('climbing:grade:font', b ? f('f_g') : ''); pon('climbing:grade:french', b ? '' : f('f_g')); }
+    }
+    pon('name', f('f_name')); pon('climbing:length', nm('f_len')); pon('climbing:bolts', nm('f_bolts')); pon('climbing:pitches', nm('f_pit'));
+    pon('av:cuerda', nm('f_cue')); pon('av:reunion', f('f_reu')); pon('av:material', f('f_mat')); pon('climbing:rock', f('f_roca'));
+    pon('climbing:orientation', f('f_ori')); pon('av:sector', f('f_sec')); pon('av:nota', $('f_nota').value.trim());
+    guardar({ t: n });
+  };
+  scrollTo(0, 0);
+}
+function guardar(c, nueva) {
+  send({ a: 'guardar', mia: { id: V.id, lat: V.lat, lon: V.lon, own: !!V.own, t: {}, foto: '', path: '', ...(V.mia || {}), ...c, time: Date.now() }, data: nueva || '' });
+}
+
+// ------------------------------------------------------------ foto y dibujo
+function elegirFoto() {
+  const cerca = [...new Set(D.items.filter(o => o.id !== V.id && o.mia?.foto).map(o => o.mia.foto))].filter(foto).slice(0, 6);
+  if (!cerca.length) { $('file').click(); return; }
+  repintar = null; $('foot').hidden = true;
+  $('app').innerHTML = `<div class="head"><div class="tx"><h1>Foto de la pared</h1></div><button class="x" id="no" aria-label="Cancelar">✕</button></div>
+    <button class="b main" id="otra">Hacer o elegir una foto</button><h2>O usa una de una vía cercana</h2>
+    <div class="near">${cerca.map(p => `<button data-p="${esc(p)}" aria-label="Usar esta foto"><img alt="" src="${foto(p)}"></button>`).join('')}</div>`;
+  $('no').onclick = ver; $('otra').onclick = () => $('file').click();
+  document.querySelectorAll('.near button').forEach(b => { b.onclick = () => dibujar(b.dataset.p, foto(b.dataset.p), []); });
+}
+$('file').onchange = e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const u = URL.createObjectURL(f), im = new Image();
+  im.onload = () => {
+    const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+    dibujar('', c.toDataURL('image/jpeg', .8), []);
+  };
+  im.onerror = () => { URL.revokeObjectURL(u); alerta('No se ha podido abrir esa foto. Prueba con otra en formato JPG.'); };
+  im.src = u;
+};
+function alerta(m) { ver(); const d = document.createElement('div'); d.className = 'alert'; d.textContent = m; $('app').insertBefore(d, $('app').children[1]); }
+let T = null;      // { pid, src, p: puntos, c: tipo, z }
+function dibujar(pid, src, p) {
+  T = { pid, src, p: [...p], c: '', z: 1 };
+  $('draw').hidden = false; $('dStage').style.width = '100%'; $('dZoom').textContent = 'Ampliar';
+  $('dStage').innerHTML = '<img alt="Foto de la pared">';
+  const im = $('dStage').firstChild; im.onload = pintarDibujo; im.src = src;
+  herramienta('');
+}
+function pintarDibujo() {
+  const otras = D.items.filter(o => o.id !== V.id && T.pid && o.mia?.foto === T.pid).map(o => ({ p: E.leerTrazo(o.mia.path), n: E.grado(tags(o))?.g || '' }));
+  pintar($('dStage'), [...otras, { p: T.p, yo: true }]);
+  $('dHint').textContent = !T.p.length ? 'Toca el pie de la vía' : T.p.length === 1 ? 'Sigue tocando hacia arriba. Cambia a «Chapa» o «Reunión» para marcarlas.' : `${T.p.filter(p => p.c === 'B').length} chapas marcadas`;
+  $('dSave').disabled = T.p.length < 2; $('dSave').style.opacity = T.p.length < 2 ? .5 : 1; $('dUndo').disabled = !T.p.length;
+}
+function herramienta(c) { T.c = c; document.querySelectorAll('.tools button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === c)); }
+document.querySelectorAll('.tools button').forEach(b => { b.onclick = () => herramienta(b.dataset.c); });
+$('dStage').onclick = e => {
+  const r = $('dStage').querySelector('img').getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  T.p.push({ x, y, c: T.p.length ? T.c : '' }); pintarDibujo();
+};
+$('dUndo').onclick = () => { T.p.pop(); pintarDibujo(); };
+$('dZoom').onclick = () => { T.z = T.z === 3 ? 1 : T.z + 1; $('dStage').style.width = T.z * 100 + '%'; $('dZoom').textContent = T.z === 3 ? 'Reducir' : 'Ampliar'; pintarDibujo(); };
+$('dClose').onclick = () => { $('draw').hidden = true; ver(); };
+$('dSave').onclick = () => {
+  if (T.p.length < 2) return;
+  const pid = T.pid || Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  $('draw').hidden = true;
+  guardar({ foto: pid, path: E.escribirTrazo(T.p) }, T.pid ? '' : T.src);
+};
+
+window.setData = d => {
+  D = d; V = d.items.find(o => o.id === d.foco);
+  $('draw').hidden = true;
+  if (!V) return send({ a: 'cerrar' });
+  if (d.modo === 'nueva') editar(true); else ver();
+  if (d.error) alerta(d.error);
+};
+// Botón «atrás» de Android: true si la ficha se ha encargado
+window.atras = () => { if (!$('draw').hidden) { $('draw').hidden = true; ver(); return true; } if (D && D.modo !== 'nueva' && !$('cerrar')) { ver(); return true; } return false; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && !window.atras()) send({ a: 'cerrar' }); });
+send({ a: 'lista' });
+})();
+</script>
+</body>
+</html>
