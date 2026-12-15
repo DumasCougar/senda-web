@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.21';
+const APP_VERSION = '1.0.22';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -182,10 +182,10 @@ sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
 function listSheet(title, items, extraActions = [{ label: 'Cerrar' }]) {
   openSheet(title, '<div class="list">' + items.map((it, i) =>
-    `<button data-i="${i}" class="${it.sel ? 'sel' : ''}${it.toggle !== undefined ? ' tg' : ''}"${it.toggle !== undefined ? ` role="switch" aria-checked="${!!it.toggle}"` : ''}>` +
+    `${it.group && it.group !== items[i - 1]?.group ? `<div class="grp" style="--g:${it.color}"><b>${esc(it.group)}</b>` : ''}<button data-i="${i}" class="${it.sel ? 'sel' : ''}${it.toggle !== undefined ? ' tg' : ''}"${it.toggle !== undefined ? ` role="switch" aria-checked="${!!it.toggle}"` : ''}>` +
     `${it.icon ? `<span class="ic" style="background:${it.color || '#2F5D46'}">${it.icon}</span>` : ''}` +
     `<span class="tx">${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>` +
-    `${it.toggle !== undefined ? `<span class="sw${it.toggle ? ' on' : ''}"></span>` : it.keep ? '' : '<span class="chev">›</span>'}</button>`
+    `${it.toggle !== undefined ? `<span class="sw${it.toggle ? ' on' : ''}"></span>` : it.keep ? '' : '<span class="chev">›</span>'}</button>${it.group && it.group !== items[i + 1]?.group ? '</div>' : ''}`
   ).join('') + '</div>', extraActions);
   $('sheetBody').querySelectorAll('.list button').forEach(b => b.addEventListener('click', () => {
     const it = items[+b.dataset.i];
@@ -413,7 +413,7 @@ const POI_STYLE = {
   EMBL: { c: '#B07A10', g: '★', l: 'Patrimonio y sitios emblemáticos', on: true },
   NAT: { c: '#2E7D32', g: '◉', l: 'Miradores, cascadas y cuevas', on: true },
   CIMA: { c: '#6B4B3A', g: '▲', l: 'Cimas y collados', on: true },
-  ESCALA: { c: '#8A3B12', g: '🧗', l: 'Escalada: sectores y vías', on: true },
+  ESCALA: { c: '#C2109A', g: '🧗', l: 'Escalada: sectores y vías', on: true },
   PICNIC: { c: '#8D6E63', g: '♣', l: 'Áreas recreativas y barbacoas', on: true },
   PASO: { c: '#E65100', g: '!', l: 'Vados y barreras en pistas (4x4)', on: true },
   SOS: { c: '#D32F2F', g: '✚', l: 'Emergencias y salud', on: true },
@@ -626,17 +626,25 @@ function todasVias() {
   return out;
 }
 const datosVia = v => ({ ...v.t, ...(v.mia?.t || {}) });
+// Cuántas vías tiene una zona, contando las de sus sectores
+function nVias(z, por) {
+  const ids = new Set(z.m || []); let n = 0;
+  for (const i of ids) { const o = por.get(i); if (o?.k === 'via') n++; else (o?.m || []).forEach(j => ids.add(j)); }
+  return n || parseInt(z.t['climbing:routes'], 10) || 0;
+}
 function drawVias(b) {
   const filtro = store.get('viaGrado', 'todas'), z = map.getZoom(); let n = 0;
-  for (const v of todasVias()) {
+  const todas = todasVias(), por = new Map(todas.map(v => [v.id, v]));
+  for (const v of todas) {
     if (n >= 400) break;
     if (!b.contains([v.lat, v.lon]) || (v.k === 'via' && z < ZOOM_VIAS)) continue;
     const t = datosVia(v);
     if (v.k === 'via' && !Escalada.pasaFiltro(t, filtro)) continue;
     const icon = v.k === 'via'
       ? L.divIcon({ className: '', iconSize: [46, 26], iconAnchor: [23, 13], html: `<div class="viapin${v.mia?.foto ? ' foto' : ''}" style="background:${Escalada.color(t)}">${esc(Escalada.grado(t)?.g || '?')}</div>` })
+      : nVias(v, por) ? L.divIcon({ className: '', iconSize: [62, 28], iconAnchor: [31, 14], html: `<div class="viapin zona">🧗 ${nVias(v, por)}</div>` })
       : pinIcon(POI_STYLE.ESCALA);
-    L.marker([v.lat, v.lon], { icon, keyboard: false, title: Escalada.titulo({ ...v, t }) }).on('click', () => {
+    L.marker([v.lat, v.lon], { icon, keyboard: false, zIndexOffset: v.k === 'via' ? 0 : 1000, title: Escalada.titulo({ ...v, t }) }).on('click', () => {
       if (measuring) { mPts.push([v.lat, v.lon]); drawMeasure(); return; }
       openVia(v.id);
     }).addTo(poiLayer);
@@ -650,11 +658,16 @@ async function viaPayload(id, extra) {
   const v = todas.find(x => x.id === id);
   if (!v) return null;
   const items = new Map([[v.id, v]]);
-  const ids = new Set(v.m || []);
+  const ids = new Set(v.m || []), deOtro = new Set();
+  if (v.k !== 'via') {        // una zona trae también las vías de los sectores que tiene dentro
+    const por = new Map(todas.map(x => [x.id, x]));
+    for (const i of ids) (por.get(i)?.m || []).forEach(j => ids.add(j));      // el Set crece mientras se recorre
+    todas.forEach(x => { if (x.k === 'sector' && x.id !== v.id && !ids.has(x.id)) (x.m || []).forEach(i => deOtro.add(i)); });
+  }
   todas.forEach(x => {
     if (ids.has(x.id) || (x.m || []).includes(v.id)) { items.set(x.id, x); if (v.k === 'via') (x.m || []).forEach(i => ids.add(i)); }
   });
-  todas.forEach(x => { if (ids.has(x.id) || (x.k === 'via' && haversine([v.lat, v.lon], [x.lat, x.lon]) < 80)) items.set(x.id, x); });
+  todas.forEach(x => { if (ids.has(x.id) || (x.k === 'via' && !deOtro.has(x.id) && haversine([v.lat, v.lon], [x.lat, x.lon]) < 80)) items.set(x.id, x); });
   const fotos = {};
   for (const x of items.values()) { const p = x.mia?.foto; if (p && !fotos[p]) fotos[p] = await kv.get(fotoKey(p)); }
   return { foco: id, modo: extra?.nueva ? 'nueva' : 'ver', items: [...items.values()], fotos, error: extra?.error };
@@ -1529,8 +1542,8 @@ $('bMark').addEventListener('click', () => { startWatch(); listSheet('Puntos', [
   { label: 'Poner punto en el mapa', sub: 'Tocando el sitio en el mapa', icon: '✚', color: '#FF5A1F', fn: () => startPlacing() },
   { label: 'Marcar punto aquí', sub: 'En tu posición actual', icon: '⊕', color: '#2F5D46', fn: () => me ? addPointDialog(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
   { label: 'Añadir punto con coordenadas', sub: 'Escribe latitud y longitud', icon: '⌖', color: '#455A64', fn: manualPoint },
-  { label: 'Añadir vía de escalada aquí', sub: 'Tu posición, al pie de la vía', icon: '🧗', color: '#8A3B12', fn: () => me ? nuevaVia(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
-  { label: 'Añadir vía de escalada en el mapa', sub: 'Tocando el pie de la vía', icon: '🧗', color: '#8A3B12', fn: () => startPlacing(nuevaVia) },
+  { label: 'Añadir vía de escalada aquí', sub: 'Tu posición, al pie de la vía', icon: '🧗', color: POI_STYLE.ESCALA.c, fn: () => me ? nuevaVia(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
+  { label: 'Añadir vía de escalada en el mapa', sub: 'Tocando el pie de la vía', icon: '🧗', color: POI_STYLE.ESCALA.c, fn: () => startPlacing(nuevaVia) },
   { label: 'Ir a un punto…', sub: `${points.length} puntos guardados`, icon: '➤', color: '#7A2E8E', fn: goToList }
 ]); });
 function manualPoint() {
@@ -1682,10 +1695,15 @@ function sitesSheet() {
   listSheet('Sitios en el mapa', [
     { label: 'Mostrar sitios en el mapa', sub: all ? 'Se ven a partir de zoom 12' : 'Ahora ocultos', icon: '◎', color: '#1B3352', toggle: all,
       fn: v => { store.set('pois', v); refreshPois(); } },
-    ...POI_CATS.map(k => ({ label: POI_STYLE[k].l, sub: count(k) ? `${count(k)} guardados` : 'Ninguno guardado aún', icon: POI_STYLE[k].g, color: POI_STYLE[k].c,
+    ...[
+      { label: 'Ver sectores y vías', sub: count('ESCALA') ? `${count('ESCALA')} guardados` : 'Ninguno guardado aún', icon: '🧗', toggle: catOn('ESCALA'), fn: v => setCat('ESCALA', v) },
+      { label: 'Filtrar vías por grado', sub: Escalada.FILTROS.find(f => f.id === store.get('viaGrado', 'todas'))?.l, icon: '6a', fn: filtroVias },
+      { label: 'Descargar vías de esta zona', sub: 'Sectores y vías, para verlos sin cobertura', icon: '⤓', fn: descargarVias },
+      { label: 'Añadir vía aquí', sub: 'Tu posición, al pie de la vía', icon: '⊕', fn: () => me ? nuevaVia(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
+      { label: 'Añadir vía en el mapa', sub: 'Tocando el pie de la vía', icon: '✚', fn: () => startPlacing(nuevaVia) }
+    ].map(x => ({ ...x, color: POI_STYLE.ESCALA.c, group: 'ESCALADA' })),
+    ...POI_CATS.filter(k => k !== 'ESCALA').map(k => ({ label: POI_STYLE[k].l, sub: count(k) ? `${count(k)} guardados` : 'Ninguno guardado aún', icon: POI_STYLE[k].g, color: POI_STYLE[k].c,
       toggle: catOn(k), fn: v => setCat(k, v) })),
-    { label: 'Filtrar vías por grado', sub: Escalada.FILTROS.find(f => f.id === store.get('viaGrado', 'todas'))?.l, icon: '6a', color: '#1565C0', fn: filtroVias },
-    { label: 'Descargar vías de escalada de esta zona', sub: 'Sectores y vías, para verlos sin cobertura', icon: '⤓', color: '#8A3B12', fn: descargarVias },
     { label: 'Descargar sitios de esta zona', sub: 'Solo los sitios, sin el mapa', icon: '⤓', color: '#1B3352', keep: false, fn: async () => {
       if (!navigator.onLine) return status('Sin conexión', 3000);
       if (map.getZoom() < 10) return status('Acerca un poco más el mapa', 3000);
@@ -1803,8 +1821,9 @@ EN RUTA (sin cobertura)
 · El botón de posición te centra y te sigue.
 
 ESCALADA
-· En Sitios (★), «Descargar vías de escalada de esta zona». Los sectores se ven desde zoom 12 y cada vía, en su inicio, desde zoom 15.
-· Toca una vía para ver su ficha y el dibujo sobre la pared. Si no hay foto, pon la tuya y dibújala.
+· En Sitios (★) está todo junto en el recuadro fucsia «Escalada»: ver, filtrar, descargar y añadir vías.
+· Toca un sector para ver todas sus vías, cada una con su número y su color, y el esquema de la pared. Los sectores se ven desde zoom 12 y cada vía, en su inicio, desde zoom 15.
+· Toca una vía para ver su ficha, su esquema y el dibujo sobre la pared. Si no hay foto, pon la tuya y dibújala.
 · Para añadir una vía que falte, usa el botón de puntos.
 · Tus vías, fotos y dibujos se guardan en este dispositivo.
 · Comprueba siempre el estado de los seguros en la pared.

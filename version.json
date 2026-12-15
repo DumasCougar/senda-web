@@ -1,7 +1,7 @@
 {
-  "web": "1.0.21",
-  "android": 22,
-  "android_nombre": "1.0.22",
+  "web": "1.0.22",
+  "android": 23,
+  "android_nombre": "1.0.23",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Vías de escalada en el mapa, con su ficha y el dibujo de la vía sobre la pared. Puedes añadir las tuyas con foto."
+  "novedades": "Escalada junta y en fucsia en el menú de sitios. Cada vía tiene su esquema y cada zona muestra todas sus vías con número y color."
 }

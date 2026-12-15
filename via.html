@@ -51,6 +51,15 @@ dd small{display:block;font-weight:400;color:var(--soft)}
 .vias button{display:flex;align-items:center;gap:11px;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:13px;padding:7px 11px 7px 7px;min-height:50px;font-weight:600}
 .vias b{flex:none;min-width:48px;padding:7px 6px;border-radius:9px;color:#fff;text-align:center;font-size:14px;line-height:1.1}
 .vias small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+.vias i{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font:800 13px/1 system-ui,sans-serif}
+.vias span{min-width:0;overflow-wrap:anywhere}
+.topo{border:1.5px solid var(--line);border-radius:16px;background:#fffdf7;overflow-x:auto;margin-top:6px;-webkit-overflow-scrolling:touch}
+.topo svg{display:block;margin:0 auto}
+.topo a{cursor:pointer}
+details{border:1.5px solid var(--line);border-radius:16px;padding:0 12px;margin-top:10px;background:#fbf7ec}
+details[open]{padding-bottom:12px}
+summary{padding:13px 0;font-weight:700;cursor:pointer}
+summary small{font-weight:400;color:var(--soft)}
 .src{font-size:12.5px;color:var(--soft);margin-top:18px}
 .foot{position:fixed;left:0;right:0;bottom:0;background:var(--cream);border-top:1.5px solid var(--line);padding:10px 16px calc(10px + var(--sb));display:flex;gap:8px;justify-content:center}
 .foot .b{flex:1;max-width:310px}
@@ -130,6 +139,13 @@ function pintar(stage, trazos) {      // trazos: [{p: puntos, yo: bool, n: nombr
     if (!t.p.length) continue;
     const xy = t.p.map(p => [p.x * w, p.y * h]), d = xy.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
     const l = { points: d, fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+    if (t.color) {      // zona: cada vía con su color y su número al pie
+      add('polyline', { ...l, stroke: '#fff', 'stroke-width': 6 * z }); add('polyline', { ...l, stroke: t.color, 'stroke-width': 3.5 * z });
+      const cy = Math.min(h - 11 * z, xy[0][1]);
+      add('circle', { cx: xy[0][0], cy, r: 10 * z, fill: t.color, stroke: '#fff', 'stroke-width': 2 * z });
+      add('text', { x: xy[0][0], y: cy + 4 * z, 'text-anchor': 'middle', 'font-size': 11.5 * z, 'font-weight': 800, fill: '#fff' }, String(t.n));
+      continue;
+    }
     add('polyline', { ...l, stroke: '#fff', 'stroke-width': (t.yo ? 7 : 4) * z, opacity: t.yo ? 1 : .7 });
     add('polyline', { ...l, stroke: t.yo ? '#E8501C' : '#4a5664', 'stroke-width': (t.yo ? 4 : 2) * z, opacity: t.yo ? 1 : .85 });
     if (!t.yo) { add('text', { x: xy[0][0], y: Math.min(h - 4, xy[0][1] + 14), 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#2b2a26', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke' }, t.n || ''); continue; }
@@ -142,8 +158,122 @@ function pintar(stage, trazos) {      // trazos: [{p: puntos, yo: bool, n: nombr
   }
   stage.appendChild(s);
 }
+// ------------------------------------------------------------ vías de una zona: orden, número y color
+const PALETA = ['#C2109A', '#0B6FB8', '#2E8B2E', '#D9480F', '#6B3FC4', '#00838F', '#9A6200', '#C4162A', '#46546B', '#7A4B2A'];
+const RUMBO = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
+let marcas = new Map();        // id → { n, color }
+const marca = o => marcas.get(o.id) || { n: '', color: '#46546B' };
+// Se numeran como se ven de frente a la pared si se sabe a dónde mira; si no, por su posición en el mapa
+function ordenar(vs, st) {
+  if (vs.length < 2) return { vs, dir: '' };
+  const pid = vs[0].mia?.foto;
+  if (pid && vs.every(o => o.mia?.foto === pid && o.mia.path)) return { vs: [...vs].sort((a, b) => E.leerTrazo(a.mia.path)[0].x - E.leerTrazo(b.mia.path)[0].x), dir: 'de izquierda a derecha' };
+  const kx = Math.cos(vs[0].lat * Math.PI / 180), lat = vs.map(o => o.lat), lon = vs.map(o => o.lon * kx);
+  const sy = Math.max(...lat) - Math.min(...lat), sx = Math.max(...lon) - Math.min(...lon);
+  if (Math.hypot(sx, sy) * 111320 < 1) return { vs, dir: '' };
+  const ori = [st['climbing:orientation'], ...vs.map(o => o.t['climbing:orientation'])].map(x => String(x || '').split(/[;,\-\s]/)[0].toUpperCase()).find(x => x in RUMBO);
+  let b, dir;
+  if (ori) { b = RUMBO[ori] - 90; dir = 'de izquierda a derecha, mirando a la pared'; }
+  else if (sx >= sy) { b = 90; dir = 'de oeste a este'; } else { b = 180; dir = 'de norte a sur'; }
+  b *= Math.PI / 180;
+  const pos = o => o.lon * kx * Math.sin(b) + o.lat * Math.cos(b);
+  return { vs: [...vs].sort((a, c) => pos(a) - pos(c)), dir };
+}
+// [{ id, tit, vias, dir }]: las de la zona, las de cada sector que tenga dentro y las sueltas de alrededor
+function grupos(z) {
+  const por = new Map(D.items.map(o => [o.id, o])), usado = new Set(), out = [];
+  const vis = new Set(), baja = s => {
+    if (vis.has(s.id)) return; vis.add(s.id);
+    const hijos = (s.m || []).map(i => por.get(i)).filter(Boolean), vs = hijos.filter(o => o.k === 'via' && !usado.has(o.id));
+    vs.forEach(o => usado.add(o.id));
+    const e = eff(s); if (vs.length || s.id !== z.id) out.push({ id: s.id, tit: E.titulo(e), s: e, ...((r => ({ vias: r.vs, dir: r.dir }))(ordenar(vs.map(eff), e.t))) });
+    hijos.filter(o => o.k === 'sector').forEach(baja);
+  };
+  baja(por.get(z.id) || z);
+  const resto = D.items.filter(o => o.k === 'via' && !usado.has(o.id)).map(eff);
+  if (resto.length) { const r = ordenar(resto, z.t); out.push({ id: z.id, tit: out.length ? 'Cerca, sin sector asignado' : '', vias: r.vs, dir: r.dir, s: z }); }
+  marcas = new Map(); out.forEach(g => g.vias.forEach((o, i) => marcas.set(o.id, { n: i + 1, color: PALETA[i % PALETA.length] })));
+  return out;
+}
+
+// ------------------------------------------------------------ esquemas (se dibujan con los datos, no necesitan foto)
+const tx = (x, y, s, o = {}) => `<text x="${x}" y="${y}" font-size="${o.f || 13}" font-weight="${o.w || 600}" fill="${o.c || '#2b2a26'}" text-anchor="${o.a || 'start'}">${esc(s)}</text>`;
+const chapas = t => si(t['climbing:boulder']) ? 0 : Math.round(num(t['climbing:bolts']) ?? 0);
+const largos = t => Math.max(1, Math.min(20, Math.round(num(t['climbing:pitches']) || 1)));
+const corto = (s, n) => s.length > n ? s.slice(0, n - 1).trim() + '…' : s;
+const roca = (w, y0, y1) => `<rect x="-600" y="${y0}" width="${w + 1200}" height="${y1 - y0}" fill="#e6dcc4"/><rect x="-600" y="${y1}" width="${w + 1200}" height="60" fill="#d3dcc2"/><path d="M-600 ${y1}H${w + 600}" stroke="#7d6b4b" stroke-width="3"/>`;
+function esquemaVia(v, color, hayReunion) {
+  const t = v.t, L = num(t['climbing:length']), n = Math.min(60, chapas(t)), nl = largos(t), blo = si(t['climbing:boulder']);
+  const W = 340, top = 46, pie = Math.max(330, top + Math.max(n, nl) * 19 + 30), H = pie + 40, x = 150;
+  const y = k => pie - (pie - top) * k;      // k: 0 pie, 1 final
+  let s = roca(W, 0, pie);
+  s += `<path d="M${x} ${pie}V${top}" stroke="#fff" stroke-width="9" stroke-linecap="round"/><path d="M${x} ${pie}V${top}" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`;
+  // altura, a la izquierda
+  s += `<path d="M46 ${top}H62M54 ${top}V${pie}M46 ${pie}H62" stroke="#645d51" stroke-width="1.5" fill="none"/>`;
+  s += `<rect x="16" y="${(top + pie) / 2 - 14}" width="76" height="28" rx="8" fill="#fffdf7" stroke="#d9cdb4"/>` + tx(54, (top + pie) / 2 + 5, L ? L + ' m' : 'Sin datos', { a: 'middle', f: L ? 15 : 12, w: L ? 800 : 600 });
+  for (let i = 1; i <= n; i++) {
+    const yy = y(i / (n + 1));
+    s += `<circle cx="${x}" cy="${yy}" r="6" fill="#fff" stroke="${color}" stroke-width="3"/>` + tx(x + 15, yy + 4.5, i, { f: 12.5 });
+  }
+  const sinR = si(t['climbing:hazard:missing_anchor']) || t['av:reunion'] === 'No tiene';
+  for (let i = 1; i <= nl; i++) {
+    const yy = y(i / nl), fin = i === nl;
+    if (blo || (fin && sinR)) { s += `<path d="M${x - 9} ${yy}H${x + 9}" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`; continue; }
+    // sin el dato de la reunión, el final va hueco y con «?»: no se puede dar por hecho que la haya
+    if (fin && !hayReunion) { s += `<rect x="${x - 10}" y="${yy - 10}" width="20" height="20" rx="3" fill="#fff" stroke="${color}" stroke-width="2.5" stroke-dasharray="4 3"/>` + tx(x, yy + 5, '?', { a: 'middle', f: 14, w: 800 }); continue; }
+    s += `<rect x="${x - 9}" y="${yy - 9}" width="18" height="18" rx="3" fill="${color}" stroke="#fff" stroke-width="3"/>`;
+    if (!fin) s += tx(x - 16, yy + 5, 'R' + i, { a: 'end', f: 13, w: 800 });
+  }
+  s += `<circle cx="${x}" cy="${pie}" r="9" fill="#2E7D32" stroke="#fff" stroke-width="3"/>` + tx(x + 18, pie + 24, 'Inicio', { w: 800 });
+  s += tx(x + 18, top + 1, blo ? 'Salida' : sinR ? 'Sin reunión' : hayReunion ? 'Reunión' : 'Reunión sin datos', { w: 800 });
+  const lado = blo ? ['Bloque, sin cuerda'] : n ? [`${n} chapas`] : ['Chapas sin', 'datos'];
+  if (nl > 1) lado.push(`${nl} largos`);
+  if (si(t['climbing:trad'])) lado.push('Clásica');
+  const g = E.grado(t); if (g) lado.unshift(g.g);
+  lado.forEach((a, i) => { s += tx(W - 14, (top + pie) / 2 - 10 + i * 20, a, { a: 'end', f: i === 0 && g ? 22 : 14, w: i === 0 && g ? 800 : 600 }); });
+  return `<div class="topo"><svg role="img" aria-label="Esquema de ${esc(E.titulo(v))}" viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${W}px;height:${H}px" font-family="system-ui,sans-serif">${s}</svg></div>
+    <p class="cap">Esquema orientativo hecho con los datos de la vía.${n ? ' Las chapas van repartidas por igual: no es su posición real.' : ''}${nl > 1 ? ' Las reuniones intermedias, también.' : ''}</p>`;
+}
+function esquemaZona(g) {
+  const vs = g.vias, paso = 58, x0 = 52, W = Math.max(320, x0 + vs.length * paso + 14), top = 44, pie = 280, H = pie + 46;
+  const ls = vs.map(o => num(o.t['climbing:length'])).filter(Boolean), max = ls.length ? Math.max(...ls) : 0, y = m => pie - (pie - top) * m / (max || 1);
+  let s = roca(W, 0, pie);
+  if (max) {
+    const e = [2, 5, 10, 20, 50, 100, 200].find(k => max / k <= 5) || 500;
+    for (let m = e; m <= max; m += e) s += `<path d="M40 ${y(m)}H${W}" stroke="#c9b98f" stroke-dasharray="3 5"/>` + tx(36, y(m) + 4, m + ' m', { a: 'end', f: 11, c: '#645d51' });
+  }
+  vs.forEach((o, i) => {
+    const { n, color } = marca(o), x = x0 + paso * (i + .5), L = num(o.t['climbing:length']), yt = L ? y(L) : (top + pie) / 2, gr = E.grado(o.t), b = Math.min(60, chapas(o.t));
+    s += `<a data-id="${esc(o.id)}" role="button" tabindex="0" aria-label="${n}. ${esc(E.titulo(o))}"><rect x="${x - paso / 2}" y="0" width="${paso}" height="${H}" fill="transparent"/>`;
+    s += `<path d="M${x} ${pie}V${yt}" stroke="#fff" stroke-width="8"/><path d="M${x} ${pie}V${yt}" stroke="${color}" stroke-width="4.5"${L ? '' : ' stroke-dasharray="9 6"'}/>`;
+    const r = Math.min(3.6, (pie - yt) / (b + 1) / 2.4);
+    for (let k = 1; k <= b; k++) s += `<circle cx="${x}" cy="${pie - (pie - yt) * k / (b + 1)}" r="${r}" fill="#fff" stroke="${color}" stroke-width="${r / 2}"/>`;
+    if (L) s += `<path d="M${x - 8} ${yt}H${x + 8}" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`;
+    s += `<rect x="${x - 25}" y="${yt - 31}" width="50" height="22" rx="7" fill="${E.color(o.t)}"/>` + tx(x, yt - 15.5, corto(gr ? gr.g : '?', 6), { a: 'middle', c: '#fff', f: 13, w: 800 });
+    s += `<circle cx="${x}" cy="${pie + 20}" r="14" fill="${color}" stroke="#fff" stroke-width="2"/>` + tx(x, pie + 25, n, { a: 'middle', c: '#fff', f: 14, w: 800 }) + '</a>';
+  });
+  return `<div class="topo"><svg viewBox="0 0 ${W} ${H}" style="width:100%;min-width:${W}px;height:${H}px" font-family="system-ui,sans-serif">${s}</svg></div>
+    <p class="cap">Esquema orientativo${g.dir ? ', ' + g.dir : ''}. La línea discontinua no tiene altura anotada. Toca una vía para abrirla.</p>`;
+}
+function bloqueZona(g) {
+  return esquemaZona(g) + `<div class="vias" style="margin-top:10px">${g.vias.map(o => { const { n, color } = marca(o), q = E.grado(o.t), L = num(o.t['climbing:length']), b = chapas(o.t);
+    return `<button data-id="${esc(o.id)}"><i style="background:${color}">${n}</i><b style="background:${E.color(o.t)}">${esc(q ? q.g : '?')}</b><span>${esc(E.titulo(o))}<small>${esc([L && L + ' m', b && b + ' chapas', largos(o.t) > 1 && largos(o.t) + ' largos', tipo(o.t)].filter(Boolean).join(' · ') || 'Sin más datos')}</small></span></button>`; }).join('')}</div>`;
+}
+const cuantas = n => n === 1 ? '1 vía' : n + ' vías';
+const hist = [];
+function abrir(id) { hist.push(V.id); send({ a: 'abrir', id }); }
+
 // Foto y trazo de la vía: primero los tuyos, si no los de OpenStreetMap
 function pared(v) {
+  if (v.k !== 'via') {        // zona: la foto en la que salgan más vías dibujadas
+    const fs = new Map(), pon = (k, f, o, p) => { if (p.length) { if (!fs.has(k)) fs.set(k, { ...f, trazos: [] }); fs.get(k).trazos.push({ p, ...marca(o) }); } };
+    for (const o of grupos(v).flatMap(x => x.vias)) {
+      if (o.mia?.foto && foto(o.mia.foto)) pon('m' + o.mia.foto, { src: foto(o.mia.foto), mia: true }, o, E.leerTrazo(o.mia.path));
+      for (const f of E.fotosOsm(o.t)) pon('f' + f.f, { file: f.f }, o, f.p);
+    }
+    const mejor = [...fs.values()].sort((a, b) => b.trazos.length - a.trazos.length)[0];
+    if (mejor) return mejor;
+  }
   const otras = D.items.filter(o => o.id !== v.id && o.k === 'via').map(eff), g = o => E.grado(o.t)?.g || '';
   if (v.mia?.foto && foto(v.mia.foto)) return { src: foto(v.mia.foto), mia: true, trazos: [{ p: E.leerTrazo(v.mia.path), yo: true },
     ...otras.filter(o => o.mia?.foto === v.mia.foto).map(o => ({ p: E.leerTrazo(o.mia.path), n: g(o) }))] };
@@ -170,6 +300,8 @@ async function cargarCommons(file, img, cap) {
 function ver() {
   const v = eff(V), t = v.t, via = v.k === 'via', gr = E.grado(t), mios = V.mia?.t || {};
   const sector = D.items.find(o => o.k === 'sector' && o.m?.includes(v.id));
+  const gs = via ? (sector ? grupos(eff(sector)).filter(g => g.id === sector.id && g.tit) : []) : grupos(v), suyo = via && gs[0]?.vias.some(o => o.id === v.id) ? gs[0] : null;
+  const conVias = gs.filter(g => g.vias.length), total = conVias.reduce((a, g) => a + g.vias.length, 0);
   const w = pared(v);
   const R = [];      // [etiqueta, valor, aclaración, claves]
   const L = num(t['climbing:length']), ch = num(t['climbing:bolts']), la = num(t['climbing:pitches']) || (si(t['climbing:multipitch']) ? null : 1);
@@ -180,14 +312,14 @@ function ver() {
     R.push(['Altura', L && `${L} m`, '', ['climbing:length']]);
     if (!blo) {
       if (la !== 1 || t['climbing:pitches']) R.push(['Largos', la || 'Varios', '', ['climbing:pitches']]);
-      R.push(['Chapas', ch != null && String(ch), ch ? `${ch} cintas, una por chapa, más el material de la reunión` : '', ['climbing:bolts']]);
+      R.push(['Chapas', ch != null && String(ch), ch && la === 1 ? `${ch} cintas, una por chapa, más el material de la reunión` : '', ['climbing:bolts']]);
       R.push(['Reunión', t['av:reunion'] || (si(t['climbing:hazard:missing_anchor']) ? 'No tiene' : w?.trazos.some(x => x.yo && x.p.some(p => p.c === 'A')) ? 'Marcada en la foto' : ''), '', ['av:reunion']]);
       R.push(['Cuerda', t['av:cuerda'] && t['av:cuerda'] + ' m', L && la === 1 && !t['av:cuerda'] ? `Para descolgarte necesitas más de ${Math.ceil(2 * L)} m (el doble de la altura) y un nudo en la punta` : '', ['av:cuerda']]);
     }
     if (t['av:material']) R.push(['Material', t['av:material'], '', ['av:material']]);
   } else {
-    const n = num(t['climbing:routes']) || D.items.filter(o => o.k === 'via' && v.m?.includes(o.id)).length;
-    if (n) R.push(['Vías', n]);
+    const n = num(t['climbing:routes']);
+    if (total || n) R.push(['Vías', total || n, n && n > total ? `OpenStreetMap dice que hay ${n}${total ? `, pero solo tiene ${total} detalladas` : ', sin detallarlas'}` : '']);
     if (gr) R.push(['Grados', gr.g + (E.nombreSistema(gr.s) ? ` (${E.nombreSistema(gr.s)})` : '')]);
     if (tipo(t)) R.push(['Tipo', tipo(t)]);
     if (t['climbing:length']) R.push(['Altura', t['climbing:length'] + ' m']);
@@ -198,6 +330,7 @@ function ver() {
   const inc = Object.keys(INCL).filter(k => si(t['climbing:inclination:' + k])).map(k => INCL[k]).join(', ');
   if (inc) R.push(['Inclinación', inc]);
   if (sector || t['av:sector']) R.push(['Sector', t['av:sector'] || E.titulo(eff(sector)), '', ['av:sector']]);
+  if (suyo?.vias.length > 1) R.push(['Posición', `${marca(v).n} de ${suyo.vias.length}`, suyo.dir]);
   if (t.author) R.push(['Apertura', t.author]);
   if (t.ele) R.push(['Altitud', t.ele + ' m']);
   if (t.opening_hours) R.push(['Horario', t.opening_hours]);
@@ -206,7 +339,7 @@ function ver() {
   const restr = si(t[rk]) || t[rt] || si(st[rk]) || st[rt], restrTxt = t[rt] || st[rt];
   const web = t.website || t['contact:website'] || t.url || t['climbing:url:thecrag'];
   const lista = via ? D.items.filter(o => o.k === 'via' && o.id !== v.id).map(o => ({ o, d: dist(v, o) })).sort((a, b) => a.d - b.d).slice(0, 12)
-    : D.items.filter(o => o.id !== v.id).map(o => ({ o, d: dist(v, o) }));
+    : D.items.filter(o => o.id !== v.id && o.k !== 'via' && !conVias.some(g => g.id === o.id)).map(o => ({ o, d: dist(v, o) }));
   const trazo = w?.trazos.some(x => x.yo && x.p.length);
 
   $('app').innerHTML = `
@@ -220,6 +353,11 @@ function ver() {
       <p class="cap" id="cap">${w.mia ? 'Foto y dibujo tuyos' : ''}</p>
       ${trazo ? `<div class="legend"><span><i class="s"></i>Inicio</span><span><i></i>Chapa o seguro</span><span><i class="a"></i>Reunión</span></div>` : via ? '<p class="cap">Esta foto no tiene la vía dibujada.</p>' : ''}`
     : via ? `<div class="wall empty"><p>Aún no hay foto de esta pared. Pon una y dibuja la vía encima con el dedo.</p><button class="b main" id="pon">Poner foto y dibujar</button></div>` : ''}
+    ${via ? `<h2>Esquema de la vía</h2>${esquemaVia(v, suyo ? marca(v).color : PALETA[0], t['av:reunion'] || w?.trazos.some(x => x.yo && x.p.some(p => p.c === 'A')))}` : ''}
+    ${suyo?.vias.length > 1 ? `<div class="row"><button class="b main" id="zona">Ver las ${suyo.vias.length} vías del sector</button></div>` : ''}
+    ${via ? '' : total ? `<h2>${cuantas(total)[0].toUpperCase() + cuantas(total).slice(1)} en esta zona</h2>` + (conVias.length === 1 && (conVias[0].id === v.id) ? bloqueZona(conVias[0])
+      : conVias.map(g => `<details${conVias.length <= 3 ? ' open' : ''}><summary>${esc(g.tit || E.titulo(v))} <small>· ${cuantas(g.vias.length)}</small></summary>${bloqueZona(g)}</details>`).join(''))
+      : v.k === 'roco' ? '' : '<div class="note"><b>Sin vías detalladas.</b> OpenStreetMap tiene esta zona, pero no sus vías una a una. Puedes añadirlas tú desde el menú de sitios (★), en «Escalada».</div>'}
     ${via ? `<div class="row">${w ? `<button class="b" id="dib">${w.mia ? 'Editar dibujo' : 'Dibujar la vía en mi foto'}</button>` : ''}<button class="b" id="edit">Editar datos</button>${V.mia ? `<button class="b danger" id="borrar">${V.own ? 'Borrar vía' : 'Quitar lo mío'}</button>` : ''}</div>` : ''}
     ${pel.length ? `<div class="alert"><b>Peligros señalados:</b> ${esc(pel.join(', '))}</div>` : ''}
     ${R.length ? `<h2>Datos</h2><dl>${R.map(([a, b, c, ks]) => { const mio = !V.own && (ks || []).some(k => k in mios);
@@ -228,8 +366,8 @@ function ver() {
     ${t['av:nota'] ? `<h2>Mis notas</h2><p style="white-space:pre-line">${esc(t['av:nota'])}</p>` : ''}
     ${/^https?:\/\//.test(web || '') ? `<p><a href="${esc(web)}" target="_blank" rel="noopener">Más información</a></p>` : ''}
     <h2>${via ? 'Inicio de la vía' : 'Ubicación'}</h2><p style="margin:2px 0">${v.lat.toFixed(6)}, ${v.lon.toFixed(6)}</p>
-    ${lista.length ? `<h2>${via ? 'Vías cercanas' : 'Aquí dentro'}</h2><div class="vias">${lista.map(({ o, d }) => { const q = eff(o), g = E.grado(q.t);
-      return `<button data-id="${esc(o.id)}"><b style="background:${o.k === 'via' ? E.color(q.t) : '#8A3B12'}">${o.k === 'via' ? esc(g ? g.g : '?') : '▲'}</b><span>${esc(E.titulo(q))}${via ? `<small>a ${Math.round(d)} m</small>` : ''}</span></button>`; }).join('')}</div>` : ''}
+    ${lista.length ? `<h2>${via ? 'Vías cercanas' : 'Relacionado'}</h2><div class="vias">${lista.map(({ o, d }) => { const q = eff(o), g = E.grado(q.t);
+      return `<button data-id="${esc(o.id)}"><b style="background:${o.k === 'via' ? E.color(q.t) : '#C2109A'}">${o.k === 'via' ? esc(g ? g.g : '?') : '▲'}</b><span>${esc(E.titulo(q))}${via ? `<small>a ${Math.round(d)} m</small>` : ''}</span></button>`; }).join('')}</div>` : ''}
     <div class="note"><b>Compruébalo en la pared.</b> El grado, las chapas y la reunión pueden estar mal o haber cambiado, y el GPS falla varios metros junto a la roca. Mira si hay cierres por nidificación antes de ir.</div>
     <p class="src">${V.own ? 'Vía añadida por ti' + (V.mia?.time ? ' el ' + fecha(V.mia.time) : '') : `Datos: <a href="https://www.openstreetmap.org/${v.id.replace(/^(node|way|relation)/, '$1/')}" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL)${v.ts ? ' · última edición ' + fecha(v.ts) : ''}${v.dl ? ' · descargado ' + fecha(v.dl) : ''}`}.</p>`;
   $('foot').hidden = false;
@@ -241,7 +379,9 @@ function ver() {
   on('dib', () => w.mia ? dibujar(V.mia.foto, w.src, E.leerTrazo(V.mia.path)) : elegirFoto());
   on('edit', () => editar(false));
   on('borrar', () => preguntar(V.own ? '¿Borrar esta vía?' : '¿Quitar tu foto y tus datos?', V.own ? 'Se borra con su foto y su dibujo.' : 'Se quitan tu foto, tu dibujo y tus datos. Se queda lo de OpenStreetMap.', V.own ? 'Borrar vía' : 'Quitar', () => send({ a: 'borrar', id: V.id })));
-  document.querySelectorAll('.vias button').forEach(b => { b.onclick = () => send({ a: 'abrir', id: b.dataset.id }); });
+  document.querySelectorAll('.vias button, .topo a').forEach(b => { b.onclick = () => abrir(b.dataset.id); });
+  document.querySelectorAll('.topo a').forEach(b => { b.onkeydown = e => { if (e.key === 'Enter') abrir(b.dataset.id); }; });
+  on('zona', () => abrir(sector.id));
   if (w) {
     const img = $('pImg'), st = $('stage'); let z = 1;
     const p = () => pintar(st, w.trazos);
@@ -368,7 +508,9 @@ window.setData = d => {
   if (d.error) alerta(d.error);
 };
 // Botón «atrás» de Android: true si la ficha se ha encargado
-window.atras = () => { if (!$('draw').hidden) { $('draw').hidden = true; ver(); return true; } if (D && D.modo !== 'nueva' && !$('cerrar')) { ver(); return true; } return false; };
+window.atras = () => { if (!$('draw').hidden) { $('draw').hidden = true; ver(); return true; } if (D && D.modo !== 'nueva' && !$('cerrar')) { ver(); return true; }
+  if (D && D.modo !== 'nueva' && hist.length) { send({ a: 'abrir', id: hist.pop() }); return true; }      // de la vía se vuelve a su zona
+  return false; };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !window.atras()) send({ a: 'cerrar' }); });
 send({ a: 'lista' });
 })();
