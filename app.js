@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.22';
+const APP_VERSION = '1.0.23';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -591,10 +591,14 @@ let allPois = [];
 const poiLayer = L.layerGroup().addTo(map);
 const pinIcon = (st, big) => L.divIcon({ className: '', iconSize: big ? [34, 34] : [30, 30],
   html: `<div class="pin${big ? ' big' : ''}" style="background:${st.c}">${st.g}</div>` });
+let croquisSerie = null;
 async function loadPois() {
   const seen = new Set(), out = [];
   const keys = (await kv.keys('pois/')).sort().reverse();
   for (const k of keys) for (const p of (await kv.get(k)) || []) if (!seen.has(p.id)) { seen.add(p.id); out.push(remapOld(p)); }
+  // Vías con croquis que la app trae de serie; si has descargado la zona, mandan los datos descargados
+  try { croquisSerie ??= await (await fetch('data/croquis.json')).json(); } catch {}
+  for (const p of croquisSerie || []) if (!seen.has(p.id)) out.push(p);
   allPois = out.sort((a, b) => POI_CATS.indexOf(a.c) - POI_CATS.indexOf(b.c));
   refreshPois();
 }
@@ -641,7 +645,7 @@ function drawVias(b) {
     const t = datosVia(v);
     if (v.k === 'via' && !Escalada.pasaFiltro(t, filtro)) continue;
     const icon = v.k === 'via'
-      ? L.divIcon({ className: '', iconSize: [46, 26], iconAnchor: [23, 13], html: `<div class="viapin${v.mia?.foto ? ' foto' : ''}" style="background:${Escalada.color(t)}">${esc(Escalada.grado(t)?.g || '?')}</div>` })
+      ? L.divIcon({ className: '', iconSize: [46, 26], iconAnchor: [23, 13], html: `<div class="viapin${Escalada.conCroquis(v) ? ' foto' : ''}" style="background:${Escalada.color(t)}">${esc(Escalada.grado(t)?.g || '?')}</div>` })
       : nVias(v, por) ? L.divIcon({ className: '', iconSize: [62, 28], iconAnchor: [31, 14], html: `<div class="viapin zona">🧗 ${nVias(v, por)}</div>` })
       : pinIcon(POI_STYLE.ESCALA);
     L.marker([v.lat, v.lon], { icon, keyboard: false, zIndexOffset: v.k === 'via' ? 0 : 1000, title: Escalada.titulo({ ...v, t }) }).on('click', () => {
@@ -713,6 +717,16 @@ window.addEventListener('message', async e => {
   }
 });
 async function limpiaFoto(pid, mias) { if (pid && !Object.values(mias).some(m => m.foto === pid)) await kv.del(fotoKey(pid)); }
+// Sectores que tienen vías dibujadas sobre foto, del más cercano al centro del mapa al más lejano
+function croquisSheet() {
+  const todas = todasVias(), con = new Set(todas.filter(v => v.k === 'via' && Escalada.conCroquis(v)).map(v => v.id)), c = map.getCenter();
+  const zona = new Map((croquisSerie || []).map(p => [p.id, p.v.z]));
+  const l = todas.filter(v => v.k === 'sector').map(v => ({ v, n: (v.m || []).filter(i => con.has(i)).length, d: haversine([c.lat, c.lng], [v.lat, v.lon]) }))
+    .filter(x => x.n).sort((a, b) => a.d - b.d);
+  listSheet('Vías con croquis', l.map(({ v, n, d }) => ({ label: Escalada.titulo(v), icon: String(n), color: POI_STYLE.ESCALA.c,
+    sub: [zona.get(v.id), `a ${d < 10000 ? (d / 1000).toFixed(1).replace('.', ',') : Math.round(d / 1000)} km`].filter(Boolean).join(' · '),
+    fn: () => { store.set('pois', true); store.set('viaGrado', 'todas'); setCat('ESCALA', true); map.setView([v.lat, v.lon], 17); openVia(v.id); } })));
+}
 async function descargarVias() {
   if (!navigator.onLine) return status('Sin conexión', 3000);
   if (map.getZoom() < 9) return status('Acerca un poco más el mapa', 3000);
@@ -1697,6 +1711,7 @@ function sitesSheet() {
       fn: v => { store.set('pois', v); refreshPois(); } },
     ...[
       { label: 'Ver sectores y vías', sub: count('ESCALA') ? `${count('ESCALA')} guardados` : 'Ninguno guardado aún', icon: '🧗', toggle: catOn('ESCALA'), fn: v => setCat('ESCALA', v) },
+      { label: 'Ver vías con croquis', sub: 'Dibujadas sobre la foto de la pared', icon: '✎', fn: croquisSheet },
       { label: 'Filtrar vías por grado', sub: Escalada.FILTROS.find(f => f.id === store.get('viaGrado', 'todas'))?.l, icon: '6a', fn: filtroVias },
       { label: 'Descargar vías de esta zona', sub: 'Sectores y vías, para verlos sin cobertura', icon: '⤓', fn: descargarVias },
       { label: 'Añadir vía aquí', sub: 'Tu posición, al pie de la vía', icon: '⊕', fn: () => me ? nuevaVia(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
@@ -1822,6 +1837,7 @@ EN RUTA (sin cobertura)
 
 ESCALADA
 · En Sitios (★) está todo junto en el recuadro fucsia «Escalada»: ver, filtrar, descargar y añadir vías.
+· «Ver vías con croquis» te lleva a los sectores con las vías dibujadas sobre la foto. En el mapa, esas vías llevan el borde dorado.
 · Toca un sector para ver todas sus vías, cada una con su número y su color, y el esquema de la pared. Los sectores se ven desde zoom 12 y cada vía, en su inicio, desde zoom 15.
 · Toca una vía para ver su ficha, su esquema y el dibujo sobre la pared. Si no hay foto, pon la tuya y dibújala.
 · Para añadir una vía que falte, usa el botón de puntos.

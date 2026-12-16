@@ -94,6 +94,8 @@ function fotosOsm(t) {
   }
   return out.sort((a, b) => b.p.length - a.p.length);
 }
-return { grado, nombreSistema, cifra, color, FILTROS, pasaFiltro, consulta, leer, titulo, subtitulo, leerTrazo, escribirTrazo, fotosOsm };
+// ¿Tiene la vía un croquis sobre foto, tuyo o de OpenStreetMap?
+const conCroquis = v => !!(v.mia?.foto && v.mia.path) || fotosOsm(v.t).some(f => f.p.length > 1);
+return { conCroquis, grado, nombreSistema, cifra, color, FILTROS, pasaFiltro, consulta, leer, titulo, subtitulo, leerTrazo, escribirTrazo, fotosOsm };
 })();
 if (typeof module !== 'undefined') module.exports = Escalada;

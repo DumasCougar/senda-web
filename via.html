@@ -26,6 +26,7 @@ main{max-width:640px;margin:0 auto;padding:calc(10px + var(--st)) 16px calc(96px
 .stage img{width:100%;height:auto;display:block}
 .stage svg{position:absolute;inset:0;width:100%;height:100%}
 .zoom{position:absolute;right:10px;bottom:10px;height:40px;min-width:48px;border-radius:20px;border:1.5px solid var(--line);background:#fffffff0;font-weight:700}
+.fotos{align-items:center;margin:0 0 10px}.fotos span{flex:1;text-align:center;font-weight:700}.fotos .b{min-width:58px;font-size:20px;line-height:1}
 .empty{padding:26px 18px;text-align:center}
 .empty p{margin:0 0 14px;color:var(--soft)}
 .cap{font-size:12.5px;color:var(--soft);margin:6px 2px 0}
@@ -264,15 +265,16 @@ const hist = [];
 function abrir(id) { hist.push(V.id); send({ a: 'abrir', id }); }
 
 // Foto y trazo de la vía: primero los tuyos, si no los de OpenStreetMap
+let fotoN = 0;      // foto en pantalla cuando la zona tiene varias
 function pared(v) {
-  if (v.k !== 'via') {        // zona: la foto en la que salgan más vías dibujadas
+  if (v.k !== 'via') {        // zona: todas las fotos con vías dibujadas, para ir pasándolas
     const fs = new Map(), pon = (k, f, o, p) => { if (p.length) { if (!fs.has(k)) fs.set(k, { ...f, trazos: [] }); fs.get(k).trazos.push({ p, ...marca(o) }); } };
     for (const o of grupos(v).flatMap(x => x.vias)) {
       if (o.mia?.foto && foto(o.mia.foto)) pon('m' + o.mia.foto, { src: foto(o.mia.foto), mia: true }, o, E.leerTrazo(o.mia.path));
       for (const f of E.fotosOsm(o.t)) pon('f' + f.f, { file: f.f }, o, f.p);
     }
-    const mejor = [...fs.values()].sort((a, b) => b.trazos.length - a.trazos.length)[0];
-    if (mejor) return mejor;
+    const todas = [...fs.values()].sort((a, b) => Math.min(...a.trazos.map(x => x.n)) - Math.min(...b.trazos.map(x => x.n)));
+    if (todas.length) return { ...todas[fotoN % todas.length], de: todas.length };
   }
   const otras = D.items.filter(o => o.id !== v.id && o.k === 'via').map(eff), g = o => E.grado(o.t)?.g || '';
   if (v.mia?.foto && foto(v.mia.foto)) return { src: foto(v.mia.foto), mia: true, trazos: [{ p: E.leerTrazo(v.mia.path), yo: true },
@@ -349,6 +351,7 @@ function ver() {
       <button class="x" id="cerrar" aria-label="Volver al mapa">✕</button>
     </div>
     ${restr ? `<div class="alert"><b>Acceso regulado.</b> ${esc(restrTxt || 'Consulta si se puede escalar antes de ir.')}</div>` : ''}
+    ${w?.de > 1 ? `<div class="row fotos"><button class="b" id="fAnt" aria-label="Foto anterior">‹</button><span>Croquis ${fotoN % w.de + 1} de ${w.de}</span><button class="b" id="fSig" aria-label="Foto siguiente">›</button></div>` : ''}
     ${w ? `<div class="wall"><div class="scroll"><div class="stage" id="stage"><img id="pImg" alt="Pared de ${esc(E.titulo(v))}"></div></div><button class="zoom" id="zoom">Ampliar</button></div>
       <p class="cap" id="cap">${w.mia ? 'Foto y dibujo tuyos' : ''}</p>
       ${trazo ? `<div class="legend"><span><i class="s"></i>Inicio</span><span><i></i>Chapa o seguro</span><span><i class="a"></i>Reunión</span></div>` : via ? '<p class="cap">Esta foto no tiene la vía dibujada.</p>' : ''}`
@@ -376,6 +379,7 @@ function ver() {
   on('cerrar', () => send({ a: 'cerrar' }));
   on('ir', () => send({ a: 'ir', id: V.id }));
   on('pon', elegirFoto);
+  on('fAnt', () => { fotoN = (fotoN + w.de - 1) % w.de; ver(); }); on('fSig', () => { fotoN = (fotoN + 1) % w.de; ver(); });
   on('dib', () => w.mia ? dibujar(V.mia.foto, w.src, E.leerTrazo(V.mia.path)) : elegirFoto());
   on('edit', () => editar(false));
   on('borrar', () => preguntar(V.own ? '¿Borrar esta vía?' : '¿Quitar tu foto y tus datos?', V.own ? 'Se borra con su foto y su dibujo.' : 'Se quitan tu foto, tu dibujo y tus datos. Se queda lo de OpenStreetMap.', V.own ? 'Borrar vía' : 'Quitar', () => send({ a: 'borrar', id: V.id })));
@@ -501,6 +505,7 @@ $('dSave').onclick = () => {
 };
 
 window.setData = d => {
+  if (D?.foco !== d.foco) fotoN = 0;
   D = d; V = d.items.find(o => o.id === d.foco);
   $('draw').hidden = true;
   if (!V) return send({ a: 'cerrar' });

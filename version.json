@@ -1,7 +1,7 @@
 {
-  "web": "1.0.22",
-  "android": 23,
-  "android_nombre": "1.0.23",
+  "web": "1.0.23",
+  "android": 24,
+  "android_nombre": "1.0.24",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Escalada junta y en fucsia en el menú de sitios. Cada vía tiene su esquema y cada zona muestra todas sus vías con número y color."
+  "novedades": "Vías con croquis sobre la foto de la pared, incluidas de serie: Sitios (★) → Escalada → «Ver vías con croquis»."
 }
