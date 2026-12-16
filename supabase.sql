@@ -176,3 +176,49 @@ drop trigger if exists points_touch on public.points;
 create trigger points_touch before insert or update on public.points
   for each row execute function public.routes_touch();
 grant select, insert, update on public.points to authenticated;
+
+-- ============================================================================
+-- Solicitudes de acceso desde la pantalla de inicio (v1.0.24)
+-- Cualquiera puede mandar una; solo un administrador las lee y las borra.
+create table if not exists public.access_requests (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  email text not null,
+  phone text not null default '',
+  uses text not null default '',
+  device text not null default '',
+  message text not null default '',
+  created_at timestamptz not null default now()
+);
+create unique index if not exists access_requests_email on public.access_requests (lower(email));
+alter table public.access_requests enable row level security;
+
+drop policy if exists "solo admin ve solicitudes" on public.access_requests;
+create policy "solo admin ve solicitudes" on public.access_requests
+  for select using (public.is_admin());
+drop policy if exists "solo admin borra solicitudes" on public.access_requests;
+create policy "solo admin borra solicitudes" on public.access_requests
+  for delete using (public.is_admin());
+revoke all on public.access_requests from anon, authenticated;
+grant select, delete on public.access_requests to authenticated;
+
+-- Única entrada para quien no tiene cuenta: valida, recorta y limita los envíos.
+-- Si ya hay una solicitud con ese correo no la cambia ni lo revela.
+create or replace function public.request_access(p_name text, p_email text, p_phone text default '',
+  p_uses text default '', p_device text default '', p_message text default '')
+returns void language plpgsql security definer set search_path = public as $$
+declare v_email text := lower(trim(coalesce(p_email, ''))); v_name text := trim(coalesce(p_name, ''));
+begin
+  if length(v_name) < 2 or length(v_name) > 80 then raise exception 'Escribe tu nombre'; end if;
+  if length(v_email) > 120 or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then raise exception 'Escribe un correo válido'; end if;
+  if (select count(*) from public.access_requests where created_at > now() - interval '1 hour') >= 20
+     or (select count(*) from public.access_requests) >= 300 then
+    raise exception 'Hay muchas solicitudes ahora mismo. Inténtalo más tarde';
+  end if;
+  insert into public.access_requests (name, email, phone, uses, device, message)
+  values (v_name, v_email, left(trim(coalesce(p_phone, '')), 30), left(trim(coalesce(p_uses, '')), 80),
+    left(trim(coalesce(p_device, '')), 40), left(trim(coalesce(p_message, '')), 600))
+  on conflict do nothing;
+end; $$;
+revoke execute on function public.request_access(text, text, text, text, text, text) from public;
+grant execute on function public.request_access(text, text, text, text, text, text) to anon, authenticated;

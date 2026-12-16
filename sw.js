@@ -1,5 +1,5 @@
 // Guarda la propia app para que abra sin conexión. Los mapas los guarda app.js.
-const VERSION = 'senda-app-v23';
+const VERSION = 'senda-app-v24';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vista3d.html', 'via.html', 'escalada.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/logo.png', 'data/municipios.json', 'data/croquis.json', 'icons/favicon-32.png', 'icons/favicon-16.png', 'icons/topo.png'];
 

@@ -1,7 +1,7 @@
 {
-  "web": "1.0.23",
-  "android": 24,
-  "android_nombre": "1.0.24",
+  "web": "1.0.24",
+  "android": 25,
+  "android_nombre": "1.0.25",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Vías con croquis sobre la foto de la pared, incluidas de serie: Sitios (★) → Escalada → «Ver vías con croquis»."
+  "novedades": "El menú de escalada ahora es un desplegable violeta, y se puede pedir acceso desde el inicio de sesión."
 }

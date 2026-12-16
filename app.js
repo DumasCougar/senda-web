@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.23';
+const APP_VERSION = '1.0.24';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -182,12 +182,16 @@ sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
 function listSheet(title, items, extraActions = [{ label: 'Cerrar' }]) {
   openSheet(title, '<div class="list">' + items.map((it, i) =>
-    `${it.group && it.group !== items[i - 1]?.group ? `<div class="grp" style="--g:${it.color}"><b>${esc(it.group)}</b>` : ''}<button data-i="${i}" class="${it.sel ? 'sel' : ''}${it.toggle !== undefined ? ' tg' : ''}"${it.toggle !== undefined ? ` role="switch" aria-checked="${!!it.toggle}"` : ''}>` +
+    `${it.group && it.group !== items[i - 1]?.group ? `<div class="grp" style="--g:${it.color}"><button class="grph" aria-expanded="false"><span class="ic">${it.groupIcon || ''}</span><span class="tx">${esc(it.group)}${it.groupSub ? `<small>${esc(it.groupSub)}</small>` : ''}</span><span class="fold">▾</span></button><div class="grpb" hidden>` : ''}<button data-i="${i}" class="${it.sel ? 'sel' : ''}${it.toggle !== undefined ? ' tg' : ''}"${it.toggle !== undefined ? ` role="switch" aria-checked="${!!it.toggle}"` : ''}>` +
     `${it.icon ? `<span class="ic" style="background:${it.color || '#2F5D46'}">${it.icon}</span>` : ''}` +
     `<span class="tx">${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>` +
-    `${it.toggle !== undefined ? `<span class="sw${it.toggle ? ' on' : ''}"></span>` : it.keep ? '' : '<span class="chev">›</span>'}</button>${it.group && it.group !== items[i + 1]?.group ? '</div>' : ''}`
+    `${it.toggle !== undefined ? `<span class="sw${it.toggle ? ' on' : ''}"></span>` : it.keep ? '' : '<span class="chev">›</span>'}</button>${it.group && it.group !== items[i + 1]?.group ? '</div></div>' : ''}`
   ).join('') + '</div>', extraActions);
-  $('sheetBody').querySelectorAll('.list button').forEach(b => b.addEventListener('click', () => {
+  $('sheetBody').querySelectorAll('.grph').forEach(b => b.addEventListener('click', () => {   // grupo desplegable
+    const open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', open); b.nextElementSibling.hidden = !open;
+  }));
+  $('sheetBody').querySelectorAll('.list button[data-i]').forEach(b => b.addEventListener('click', () => {
     const it = items[+b.dataset.i];
     if (it.toggle !== undefined) {   // interruptor: cambia sin cerrar el menú
       it.toggle = !it.toggle; b.setAttribute('aria-checked', it.toggle); b.querySelector('.sw').classList.toggle('on', it.toggle);
@@ -413,7 +417,7 @@ const POI_STYLE = {
   EMBL: { c: '#B07A10', g: '★', l: 'Patrimonio y sitios emblemáticos', on: true },
   NAT: { c: '#2E7D32', g: '◉', l: 'Miradores, cascadas y cuevas', on: true },
   CIMA: { c: '#6B4B3A', g: '▲', l: 'Cimas y collados', on: true },
-  ESCALA: { c: '#C2109A', g: '🧗', l: 'Escalada: sectores y vías', on: true },
+  ESCALA: { c: '#4B2EDB', g: '🧗', l: 'Escalada: sectores y vías', on: true },
   PICNIC: { c: '#8D6E63', g: '♣', l: 'Áreas recreativas y barbacoas', on: true },
   PASO: { c: '#E65100', g: '!', l: 'Vados y barreras en pistas (4x4)', on: true },
   SOS: { c: '#D32F2F', g: '✚', l: 'Emergencias y salud', on: true },
@@ -1263,14 +1267,14 @@ async function loadProfile() {
   return profile;
 }
 function logout(msg) {
-  const s = session; session = null; profile = null;
+  const s = session; session = null; profile = null; requests = [];
   store.set('session', null); store.set('profile', null);
   routes = []; drawRoutes(); points = []; drawPoints();   // rutas y puntos son de cada usuario: fuera del mapa al salir
   if (s) fetch(SUPA + '/auth/v1/logout', { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + s.access_token } }).catch(() => {});
   showLogin(msg);
 }
 function showLogin(msg) {
-  closeSheet();
+  closeSheet(); askMode(false);
   $('login').hidden = false; $('lMsg').textContent = msg || '';
   setTimeout(() => $('lEmail').focus(), 50);
 }
@@ -1282,12 +1286,33 @@ $('loginForm').addEventListener('submit', async e => {
     saveSession(await authFetch('/auth/v1/token?grant_type=password', { email: $('lEmail').value.trim(), password: $('lPass').value }));
     const p = await loadProfile();
     if (!p || !p.approved) { logout('Tu cuenta no tiene acceso. Pídeselo al administrador.'); }
-    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); loadRoutes(); loadPoints(); refreshPois(); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); checkRequests(); loadRoutes(); loadPoints(); refreshPois(); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
       : /invalid/i.test(err.message) ? 'Correo o contraseña incorrectos.' : err.message;
   }
   btn.disabled = false; btn.textContent = 'Entrar';
+});
+// Pedir acceso sin tener cuenta: la solicitud le llega al administrador (tabla access_requests)
+function askMode(on) {
+  $('loginForm').hidden = on; $('askForm').hidden = !on; $('askDone').hidden = true; $('aMsg').textContent = '';
+  if (on) { if (!$('aEmail').value) $('aEmail').value = $('lEmail').value.trim(); $('login').scrollTop = $('askForm').offsetTop - 20; setTimeout(() => $('aName').focus(), 50); }
+}
+$('askBtn').addEventListener('click', () => askMode(true));
+$('aBack').addEventListener('click', () => askMode(false));
+$('aDoneBack').addEventListener('click', () => askMode(false));
+$('askForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('aBtn'), uses = [...document.querySelectorAll('#aUses input:checked')].map(x => x.value).join(', ');
+  btn.disabled = true; btn.textContent = 'Enviando…'; $('aMsg').textContent = '';
+  try {
+    const r = await fetch(SUPA + '/rest/v1/rpc/request_access', { method: 'POST', headers: { apikey: SUPA_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_name: $('aName').value, p_email: $('aEmail').value, p_phone: $('aPhone').value, p_uses: uses, p_device: $('aDevice').value, p_message: $('aText').value }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(r.status === 404 ? 'Las solicitudes todavía no están activadas. Inténtalo más tarde.' : j.message || 'Error ' + r.status); }
+    $('aDoneMail').textContent = $('aEmail').value.trim();
+    $('askForm').reset(); $('askForm').hidden = true; $('askDone').hidden = false;
+  } catch (err) { $('aMsg').textContent = !navigator.onLine || err instanceof TypeError ? 'Sin conexión. Necesitas internet para enviar la solicitud.' : err.message; }
+  btn.disabled = false; btn.textContent = 'Enviar solicitud';
 });
 // Comprueba en segundo plano que la cuenta sigue activa. Sin cobertura, se sigue usando.
 async function verifyAccess() {
@@ -1296,7 +1321,7 @@ async function verifyAccess() {
   try {
     const p = await loadProfile();
     if (!p || !p.approved) return logout('Tu acceso a Avanzada se ha retirado. Habla con el administrador.');
-    rpc('touch').catch(() => {});
+    rpc('touch').catch(() => {}); checkRequests();
   } catch (err) {
     if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
   }
@@ -1322,31 +1347,73 @@ function accountSheet() {
 // ------------------------------------------------------------------ panel de administración
 const ago = t => { if (!t) return 'nunca'; const m = (Date.now() - new Date(t)) / 60000;
   return m < 2 ? 'ahora' : m < 60 ? `hace ${Math.round(m)} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : new Date(t).toLocaleDateString('es-ES'); };
+let requests = [];
+const loadRequests = async () => (requests = await api('/rest/v1/access_requests?select=*&order=created_at.asc') || []);
+const nReq = n => n === 1 ? '1 persona pide acceso' : `${n} personas piden acceso`;
+/** Al abrir la app, avisa al administrador si hay solicitudes que no ha visto. */
+async function checkRequests() {
+  if (!isAdmin()) return;
+  try { await loadRequests(); } catch { return; }
+  const last = requests.length ? requests[requests.length - 1].created_at : '';
+  if (!last || last <= store.get('reqSeen', '') || !sheet.hidden) return;
+  store.set('reqSeen', last);
+  openSheet(nReq(requests.length), `<p>${esc(requests.slice(-4).map(q => '· ' + q.name).join('\n'))}</p>`, [{ label: 'Más tarde' }, { label: 'Ver', cls: 'main', fn: requestsSheet }]);
+}
+async function requestsSheet() {
+  openSheet('Solicitudes de acceso', '<p>Cargando…</p>', [{ label: 'Volver', fn: adminPanel }]);
+  try { await loadRequests(); } catch (err) { return alertSheet('Solicitudes de acceso', 'No se pudieron cargar: ' + err.message); }
+  if (!requests.length) return openSheet('Solicitudes de acceso', '<p>No hay ninguna pendiente.</p>', [{ label: 'Volver', cls: 'main', fn: adminPanel }]);
+  listSheet('Solicitudes de acceso', requests.map(q => ({ label: q.name, sub: [q.email, q.uses, ago(q.created_at)].filter(Boolean).join(' · '), icon: '✉', color: '#FF5A1F', fn: () => requestSheet(q) })), [{ label: 'Volver', fn: adminPanel }]);
+}
+const delRequest = q => api('/rest/v1/access_requests?id=eq.' + q.id, { method: 'DELETE', prefer: 'return=minimal' });
+function requestSheet(q) {
+  const row = (k, v) => v ? `<p><small>${k}</small>\n<b>${esc(v)}</b></p>` : '';
+  openSheet(q.name, row('Correo', q.email) + row('Teléfono', q.phone) + row('La usaría para', q.uses) + row('Dispositivo', q.device) + row('Mensaje', q.message) + row('Enviada', new Date(q.created_at).toLocaleString('es-ES')), [
+    { label: 'Volver', fn: requestsSheet },
+    { label: 'Descartar', cls: 'danger', fn: () => confirmSheet(`¿Descartar a ${q.name}?`, 'Se borra la solicitud y sus datos. No se le avisa.', 'Descartar', async () => {
+      try { await delRequest(q); status('Solicitud descartada', 3000); requestsSheet(); } catch (err) { status('Error: ' + esc(err.message), 5000); } }) },
+    { label: 'Dar acceso', cls: 'main', fn: () => newUserSheet(q) }
+  ]);
+}
+const randomPass = () => { const c = 'abcdefghjkmnpqrstuvwxyz23456789'; return [...crypto.getRandomValues(new Uint32Array(10))].map(x => c[x % c.length]).join(''); };
+/** Tras dar acceso: los datos para entrar, listos para mandárselos. */
+function credentialsSheet(q, email, pw) {
+  const txt = `Hola, ${q.name}. Ya tienes acceso a Avanzada.\n\nEntra en ${location.origin + location.pathname}\nUsuario: ${email}\nContraseña: ${pw}\n\nCámbiala al entrar, en Menú → Mi cuenta.`;
+  openSheet('Acceso creado', `<p>Mándale sus datos para entrar:</p><textarea id="credT" rows="9" readonly>${esc(txt)}</textarea>`, [
+    { label: 'Hecho', fn: adminPanel },
+    { label: 'Copiar', keep: true, fn: async () => { try { await navigator.clipboard.writeText(txt); } catch { $('credT').select(); document.execCommand('copy'); } status('Copiado ✓', 2000); } },
+    { label: navigator.share ? 'Enviar' : 'Enviar por correo', cls: 'main', keep: true, fn: () => navigator.share ? navigator.share({ text: txt }).catch(() => {})
+      : location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Tu acceso a Avanzada')}&body=${encodeURIComponent(txt)}` }
+  ]);
+}
 async function adminPanel() {
   if (!navigator.onLine) return alertSheet('Sin conexión', 'El panel de usuarios necesita internet.');
   openSheet('Usuarios', '<p>Cargando…</p>', [{ label: 'Cerrar' }]);
   let users;
   try { users = await api('/rest/v1/profiles?select=*&order=created_at.asc'); }
   catch (err) { return alertSheet('Usuarios', 'No se pudo cargar la lista: ' + err.message); }
+  try { await loadRequests(); } catch { requests = []; }
   const active = users.filter(u => u.approved).length;
-  openSheet('Usuarios', `<p>${users.length} usuarios · ${active} activos · ${users.length - active} suspendidos</p><div class="users">` + users.map((u, i) => `
+  openSheet('Usuarios', `<p>${users.length} usuarios · ${active} activos · ${users.length - active} suspendidos</p>${requests.length ? `<button id="reqB" class="reqb">✉ ${nReq(requests.length)}<span>Ver ›</span></button>` : ''}<div class="users">` + users.map((u, i) => `
     <button class="user" data-i="${i}"><b>${esc(u.name || u.email)}</b><small>${esc(u.email)} · última conexión: ${ago(u.last_seen)}</small>
     <span class="tag ${u.approved ? '' : 'off'}">${u.approved ? 'Activo' : 'Suspendido'}</span>${u.role === 'admin' ? '<span class="tag adm">Administrador</span>' : ''}${u.id === session.user.id ? '<span class="tag">Tú</span>' : ''}</button>`).join('') + '</div>',
-  [{ label: 'Cerrar' }, { label: 'Nuevo usuario', cls: 'main', fn: newUserSheet }]);
+  [{ label: 'Cerrar' }, { label: 'Nuevo usuario', cls: 'main', fn: () => newUserSheet() }]);
+  $('reqB')?.addEventListener('click', requestsSheet);
   $('sheetBody').querySelectorAll('.user').forEach(b => b.addEventListener('click', () => userSheet(users[+b.dataset.i])));
 }
-function newUserSheet() {
-  openSheet('Nuevo usuario', `
-    <label for="uName">Nombre</label><input id="uName" type="text" autocomplete="off">
-    <label for="uEmail">Correo (será su usuario)</label><input id="uEmail" type="text" inputmode="email" autocomplete="off" autocapitalize="off">
-    <label for="uPass">Contraseña inicial</label><input id="uPass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres">
+function newUserSheet(q) {
+  openSheet(q ? 'Dar acceso' : 'Nuevo usuario', `
+    <label for="uName">Nombre</label><input id="uName" type="text" autocomplete="off" value="${esc(q?.name || '')}">
+    <label for="uEmail">Correo (será su usuario)</label><input id="uEmail" type="text" inputmode="email" autocomplete="off" autocapitalize="off" value="${esc(q?.email || '')}">
+    <label for="uPass">Contraseña inicial</label><input id="uPass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres" value="${q ? randomPass() : ''}">
     <label class="check"><input id="uAdmin" type="checkbox"> Administrador (puede gestionar usuarios)</label>`, [
-    { label: 'Cancelar', fn: adminPanel },
+    { label: 'Cancelar', fn: q ? requestsSheet : adminPanel },
     { label: 'Crear', cls: 'main', keep: true, fn: async () => {
       const email = $('uEmail').value.trim(), pw = $('uPass').value;
       if (!/^\S+@\S+\.\S+$/.test(email)) return status('Escribe un correo válido', 3000);
       if (pw.length < 6) return status('La contraseña debe tener al menos 6 caracteres', 3000);
       try { await rpc('admin_create_user', { p_email: email, p_password: pw, p_name: $('uName').value.trim(), p_admin: $('uAdmin').checked });
+        if (q) { await delRequest(q).catch(() => {}); return credentialsSheet(q, email, pw); }
         status(`Usuario creado ✓ Dale su correo y contraseña`, 4000); adminPanel();
       } catch (err) { status('No se pudo crear: ' + esc(err.message), 5000); }
     } }
@@ -1716,7 +1783,8 @@ function sitesSheet() {
       { label: 'Descargar vías de esta zona', sub: 'Sectores y vías, para verlos sin cobertura', icon: '⤓', fn: descargarVias },
       { label: 'Añadir vía aquí', sub: 'Tu posición, al pie de la vía', icon: '⊕', fn: () => me ? nuevaVia(L.latLng(me[0], me[1])) : status('Buscando señal GPS…', 3000) },
       { label: 'Añadir vía en el mapa', sub: 'Tocando el pie de la vía', icon: '✚', fn: () => startPlacing(nuevaVia) }
-    ].map(x => ({ ...x, color: POI_STYLE.ESCALA.c, group: 'ESCALADA' })),
+    ].map(x => ({ ...x, color: POI_STYLE.ESCALA.c, group: 'Escalada', groupIcon: '🧗',
+      groupSub: count('ESCALA') ? `${count('ESCALA')} sectores y vías guardados` : 'Ver, filtrar, descargar y añadir vías' })),
     ...POI_CATS.filter(k => k !== 'ESCALA').map(k => ({ label: POI_STYLE[k].l, sub: count(k) ? `${count(k)} guardados` : 'Ninguno guardado aún', icon: POI_STYLE[k].g, color: POI_STYLE[k].c,
       toggle: catOn(k), fn: v => setCat(k, v) })),
     { label: 'Descargar sitios de esta zona', sub: 'Solo los sitios, sin el mapa', icon: '⤓', color: '#1B3352', keep: false, fn: async () => {
@@ -1746,7 +1814,7 @@ $('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, 
   { label: 'Zonas guardadas y espacio', icon: '▤', color: '#455A64', fn: storageInfo },
   { label: 'Instalar en el móvil', icon: '▣', color: '#455A64', fn: installHelp },
   { label: 'Ayuda y fuentes de los mapas', sub: 'Avanzada versión ' + APP_VERSION, icon: '?', color: '#455A64', fn: () => alertSheet('Avanzada ' + APP_VERSION, HELP) },
-  ...(isAdmin() ? [{ label: 'Usuarios', sub: 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel }] : []),
+  ...(isAdmin() ? [{ label: 'Usuarios', sub: requests.length ? nReq(requests.length) : 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel }] : []),
   { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet }
 ]));
 // ------------------------------------------------------------------ vista 3D (vista3d.html, también la usa la app Android)
@@ -1836,7 +1904,7 @@ EN RUTA (sin cobertura)
 · El botón de posición te centra y te sigue.
 
 ESCALADA
-· En Sitios (★) está todo junto en el recuadro fucsia «Escalada»: ver, filtrar, descargar y añadir vías.
+· En Sitios (★) está todo junto en el desplegable violeta «Escalada» (tócalo para abrirlo): ver, filtrar, descargar y añadir vías.
 · «Ver vías con croquis» te lleva a los sectores con las vías dibujadas sobre la foto. En el mapa, esas vías llevan el borde dorado.
 · Toca un sector para ver todas sus vías, cada una con su número y su color, y el esquema de la pared. Los sectores se ven desde zoom 12 y cada vía, en su inicio, desde zoom 15.
 · Toca una vía para ver su ficha, su esquema y el dibujo sobre la pared. Si no hay foto, pon la tuya y dibújala.

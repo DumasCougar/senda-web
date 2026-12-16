@@ -370,7 +370,7 @@ function ver() {
     ${/^https?:\/\//.test(web || '') ? `<p><a href="${esc(web)}" target="_blank" rel="noopener">Más información</a></p>` : ''}
     <h2>${via ? 'Inicio de la vía' : 'Ubicación'}</h2><p style="margin:2px 0">${v.lat.toFixed(6)}, ${v.lon.toFixed(6)}</p>
     ${lista.length ? `<h2>${via ? 'Vías cercanas' : 'Relacionado'}</h2><div class="vias">${lista.map(({ o, d }) => { const q = eff(o), g = E.grado(q.t);
-      return `<button data-id="${esc(o.id)}"><b style="background:${o.k === 'via' ? E.color(q.t) : '#C2109A'}">${o.k === 'via' ? esc(g ? g.g : '?') : '▲'}</b><span>${esc(E.titulo(q))}${via ? `<small>a ${Math.round(d)} m</small>` : ''}</span></button>`; }).join('')}</div>` : ''}
+      return `<button data-id="${esc(o.id)}"><b style="background:${o.k === 'via' ? E.color(q.t) : '#4B2EDB'}">${o.k === 'via' ? esc(g ? g.g : '?') : '▲'}</b><span>${esc(E.titulo(q))}${via ? `<small>a ${Math.round(d)} m</small>` : ''}</span></button>`; }).join('')}</div>` : ''}
     <div class="note"><b>Compruébalo en la pared.</b> El grado, las chapas y la reunión pueden estar mal o haber cambiado, y el GPS falla varios metros junto a la roca. Mira si hay cierres por nidificación antes de ir.</div>
     <p class="src">${V.own ? 'Vía añadida por ti' + (V.mia?.time ? ' el ' + fecha(V.mia.time) : '') : `Datos: <a href="https://www.openstreetmap.org/${v.id.replace(/^(node|way|relation)/, '$1/')}" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL)${v.ts ? ' · última edición ' + fecha(v.ts) : ''}${v.dl ? ' · descargado ' + fecha(v.dl) : ''}`}.</p>`;
   $('foot').hidden = false;

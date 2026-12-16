@@ -158,7 +158,7 @@ body.navon .searchpill{display:none}
 .reslist{max-height:52vh;overflow:auto}
 #viaf{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:1900;background:var(--cream)}
 .viapin{width:46px;height:26px;border-radius:13px;border:2px solid #fff;display:grid;place-items:center;color:#fff;font:800 12.5px/1 system-ui,sans-serif;box-shadow:0 1px 4px #0006;white-space:nowrap}
-.viapin.zona{width:62px;height:28px;border-radius:14px;background:#C2109A;font-size:13px}
+.viapin.zona{width:62px;height:28px;border-radius:14px;background:#4B2EDB;font-size:13px}
 .viapin.foto{border-color:#FFB300}
 #v3d{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2000;background:#FBF7F0}
 #upd{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:1500;display:flex;align-items:center;gap:12px;
@@ -169,5 +169,23 @@ body.navon .searchpill{display:none}
 #upd button{border:0;background:#C8643B;color:#fff;font-weight:700;border-radius:999px;padding:8px 14px;cursor:pointer;white-space:nowrap}
 #upd i{font-style:normal;cursor:pointer;padding:4px 6px;color:#5b6b7c}
 
-.list .grp{display:grid;gap:8px;padding:10px;margin:4px 0;border:2px solid var(--g);border-radius:20px;background:color-mix(in srgb,var(--g) 14%,#fff)}
-.list .grp>b{color:var(--g);font-size:14px;letter-spacing:.06em;padding-left:4px}
+.list .grp{margin:4px 0;border-radius:18px;background:color-mix(in srgb,var(--g) 12%,#fff);box-shadow:inset 0 0 0 2px var(--g)}
+.list .grph{width:100%;background:var(--g);border-color:var(--g);color:#fff;border-radius:18px;font-size:17px}
+.list .grph:hover,.list .grph:active{background:var(--g);border-color:var(--g);filter:brightness(1.08)}
+.list .grph .ic{background:#ffffff2e}.list .grph small{color:#ffffffe0}
+.list .grph .fold{font-size:24px;line-height:1;transition:transform .2s}
+.list .grph[aria-expanded=true] .fold{transform:rotate(180deg)}
+.list .grpb{display:grid;gap:8px;padding:10px}.list .grpb[hidden]{display:none}
+.reqb{width:100%;display:flex;justify-content:space-between;gap:10px;border:0;border-radius:14px;background:#FF5A1F;color:#1b1206;font-weight:700;font-size:16px;padding:13px 14px;margin:8px 0;text-align:left}
+.login-card[hidden]{display:none}
+.noacc{margin-top:8px;padding-top:16px;border-top:1px solid #dbe3ec;font-size:14px;color:#55606e}
+.login-card .ask{display:block;width:100%;margin-top:8px;min-height:50px;border:2px solid #1b3352;border-radius:14px;background:#fff;color:#1b3352;font-size:16px;font-weight:700}
+.login-card .ask:active{background:#eaf0f6}
+.login-card textarea,.login-card select{width:100%;font:inherit;font-size:16px;padding:13px 14px;border:1.5px solid #cfd8e3;border-radius:14px;background:#f8fafc;color:#0f1b2d;resize:vertical}
+.login-card .uses{border:0;padding:0;margin:14px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+.uses legend{font-size:13px;color:#55606e;margin-bottom:6px;padding:0}
+.login-card .uses label{margin:0;display:flex;align-items:center;gap:8px;border:1.5px solid #cfd8e3;border-radius:14px;padding:9px 13px;font-size:15px;color:#0f1b2d;background:#f8fafc;min-height:44px}
+.login-card .uses input{width:18px;height:18px;margin:0;accent-color:#1b3352}
+.login-card .uses label:has(:checked){border-color:#1b3352;background:#e6edf5}
+.login-card .back{border:0;background:none;color:#1b3352;font-weight:700;font-size:15px;padding:12px 0 0;min-height:44px}
+.donet{font-size:16px;color:#3c5068;overflow-wrap:anywhere}

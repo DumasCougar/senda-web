@@ -126,9 +126,35 @@
       <input id="lPass" type="password" autocomplete="current-password" required>
       <button id="lBtn" type="submit" class="go">Entrar</button>
       <p id="lMsg" class="msg" role="alert"></p>
-      <p class="hint">El acceso lo da el administrador. Si no tienes cuenta, pídesela.</p>
+      <div class="noacc"><span>¿Aún no tienes cuenta?</span><button id="askBtn" type="button" class="ask">✉ Pedir acceso</button></div>
       <p id="lVer" class="hint" style="opacity:.7;margin-top:8px"></p>
     </form>
+    <form id="askForm" class="login-card" autocomplete="on" hidden>
+      <h2>Pedir acceso</h2>
+      <p class="hint">Cuéntanos quién eres y te responderemos por correo.</p>
+      <label for="aName">Nombre y apellidos</label>
+      <input id="aName" type="text" autocomplete="name" minlength="2" maxlength="80" required>
+      <label for="aEmail">Correo (será tu usuario)</label>
+      <input id="aEmail" type="email" autocomplete="email" maxlength="120" required>
+      <label for="aPhone">Teléfono (opcional)</label>
+      <input id="aPhone" type="tel" autocomplete="tel" maxlength="30">
+      <fieldset id="aUses" class="uses"><legend>¿Para qué la usarías?</legend>
+        <label><input type="checkbox" value="A pie">A pie</label><label><input type="checkbox" value="4x4">4x4</label><label><input type="checkbox" value="Escalada">Escalada</label><label><input type="checkbox" value="Bicicleta">Bicicleta</label>
+      </fieldset>
+      <label for="aDevice">¿Dónde la usarías?</label>
+      <select id="aDevice"><option>Móvil Android</option><option>iPhone o iPad</option><option>Ordenador</option></select>
+      <label for="aText">Mensaje (opcional)</label>
+      <textarea id="aText" rows="3" maxlength="600" placeholder="Por ejemplo, quién te ha hablado de Avanzada"></textarea>
+      <button id="aBtn" type="submit" class="go">Enviar solicitud</button>
+      <p id="aMsg" class="msg" role="alert"></p>
+      <p class="hint">Solo el administrador ve estos datos y solo se usan para darte acceso.</p>
+      <button id="aBack" type="button" class="back">‹ Volver a Entrar</button>
+    </form>
+    <div id="askDone" class="login-card" role="status" hidden>
+      <h2>Solicitud enviada ✓</h2>
+      <p class="donet">Cuando te den acceso, recibirás tus datos para entrar en <b id="aDoneMail"></b>.</p>
+      <button id="aDoneBack" type="button" class="go">Volver</button>
+    </div>
   </div>
 </div>
 
