@@ -1,7 +1,7 @@
 {
   "web": "1.0.24",
-  "android": 25,
-  "android_nombre": "1.0.25",
+  "android": 26,
+  "android_nombre": "1.0.26",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "El menú de escalada ahora es un desplegable violeta, y se puede pedir acceso desde el inicio de sesión."
+  "novedades": "Abre sin cobertura con los mapas guardados y cambia sola a la capa que tengas guardada. Al descargar eliges qué mapas guardar. Nueva aguja para girar el mapa hacia donde vas, flecha que gira al momento y precisión del GPS a la vista."
 }
