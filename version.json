@@ -1,7 +1,7 @@
 {
-  "web": "1.0.24",
-  "android": 27,
-  "android_nombre": "1.0.27",
+  "web": "1.0.25",
+  "android": 28,
+  "android_nombre": "1.0.28",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Al cargar o seguir una ruta te avisa si le falta mapa y te ofrece guardar una franja a lo largo de ella. Donde no hay mapa guardado verás una cuadrícula de 1 km. Nuevo «Mi posición y emergencia» (mantén pulsado ◎): coordenadas, SMS y 112. Además, la app ya avisa de las versiones nuevas también al volver a ella."
+  "novedades": "Nuevo: Rancho, la app de menús de la misma casa. Entra desde Menú → Mi cuenta con tu misma cuenta."
 }

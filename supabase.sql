@@ -222,3 +222,7 @@ begin
 end; $$;
 revoke execute on function public.request_access(text, text, text, text, text, text) from public;
 grant execute on function public.request_access(text, text, text, text, text, text) to anon, authenticated;
+
+-- ============================================================================
+-- Puente con Rancho (v1.0.25): columna profiles.suspended y funciones apps_status,
+-- rancho_self_join y avanzada_self_join. El script está en el repositorio rancho (supabase.sql).

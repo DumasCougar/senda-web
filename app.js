@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.24';
+const APP_VERSION = '1.0.25';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -1285,7 +1285,11 @@ $('loginForm').addEventListener('submit', async e => {
   try {
     saveSession(await authFetch('/auth/v1/token?grant_type=password', { email: $('lEmail').value.trim(), password: $('lPass').value }));
     const p = await loadProfile();
-    if (!p || !p.approved) { logout('Tu cuenta no tiene acceso. Pídeselo al administrador.'); }
+    if (!p || !p.approved) {
+      const st = await rpc('apps_status').catch(() => null);
+      if (st && st.rancho && !st.avanzada_suspendida) offerAvanzada();
+      else logout(st && st.avanzada_suspendida ? 'Tu acceso a Avanzada está suspendido. Habla con el administrador.' : 'Tu cuenta no tiene acceso. Pídeselo al administrador.');
+    }
     else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); checkRequests(); loadRoutes(); loadPoints(); refreshPois(); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
@@ -1293,6 +1297,26 @@ $('loginForm').addEventListener('submit', async e => {
   }
   btn.disabled = false; btn.textContent = 'Entrar';
 });
+// Quien ya usa Rancho puede activarse Avanzada con un botón (misma cuenta)
+const RANCHO_URL = 'https://dumascougar.github.io/rancho/';
+function offerAvanzada() {
+  openSheet('¡Ya tienes Rancho!', '<p>Con tu misma cuenta puedes usar también <b>Avanzada</b>: rutas a pie y en 4x4, mapas sin conexión y vuelta a casa con flecha.</p>', [
+    { label: 'Ahora no', fn: () => logout() },
+    { label: 'Activar Avanzada', cls: 'main', fn: async () => {
+      try { await rpc('avanzada_self_join'); const p = await loadProfile();
+        if (!p || !p.approved) throw new Error('No se pudo activar');
+        $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); loadRoutes(); loadPoints(); refreshPois(); status('¡Bienvenido a Avanzada! 🧭', 3000);
+      } catch (err) { logout(err.message); }
+    } }
+  ]);
+}
+async function openRancho() {
+  try {
+    const st = await rpc('apps_status');
+    if (!st.rancho) await rpc('rancho_self_join');
+    window.open(RANCHO_URL, '_blank', 'noopener');
+  } catch (err) { status(!navigator.onLine ? 'Necesitas conexión para abrir Rancho' : esc(err.message), 5000); }
+}
 // Pedir acceso sin tener cuenta: la solicitud le llega al administrador (tabla access_requests)
 function askMode(on) {
   $('loginForm').hidden = on; $('askForm').hidden = !on; $('askDone').hidden = true; $('aMsg').textContent = '';
@@ -1330,6 +1354,7 @@ const isAdmin = () => !!(profile && profile.approved && profile.role === 'admin'
 
 function accountSheet() {
   openSheet('Mi cuenta', `<p>Avanzada versión ${APP_VERSION}\n${esc(session?.user?.email || '')}${isAdmin() ? '\nAdministrador' : ''}</p>
+    <div class="list"><button id="toRancho"><span class="ic" style="background:#C8553D">🍲</span><span class="tx">Rancho<small>Menús, recetas y lista de la compra · misma cuenta</small></span></button></div>
     <label for="nPass">Nueva contraseña</label><input id="nPass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres">`, [
     { label: 'Cerrar sesión', cls: 'danger', fn: () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout()) },
     { label: 'Cerrar' },
@@ -1342,6 +1367,7 @@ function accountSheet() {
       } catch (err) { status('No se pudo cambiar: ' + esc(err.message), 5000); }
     } }
   ]);
+  $('toRancho').onclick = () => { closeSheet(); openRancho(); };
 }
 
 // ------------------------------------------------------------------ panel de administración
