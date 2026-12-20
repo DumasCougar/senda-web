@@ -226,3 +226,5 @@ grant execute on function public.request_access(text, text, text, text, text, te
 -- ============================================================================
 -- Puente con Rancho (v1.0.25): columna profiles.suspended y funciones apps_status,
 -- rancho_self_join y avanzada_self_join. El script está en el repositorio rancho (supabase.sql).
+-- Prueba de 30 días (v1.0.26): columnas access_until, expired_apps, trial_reviewed y funciones
+-- expire_trials, admin_trials, admin_extend y admin_trial_dismiss. Script en el repositorio rancho.

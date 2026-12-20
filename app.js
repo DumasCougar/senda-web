@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.25';
+const APP_VERSION = '1.0.26';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -1284,13 +1284,15 @@ $('loginForm').addEventListener('submit', async e => {
   const btn = $('lBtn'); btn.disabled = true; btn.textContent = 'Entrando…'; $('lMsg').textContent = '';
   try {
     saveSession(await authFetch('/auth/v1/token?grant_type=password', { email: $('lEmail').value.trim(), password: $('lPass').value }));
+    const st = await rpc('apps_status').catch(() => null);   // revisa también la prueba de 30 días
     const p = await loadProfile();
     if (!p || !p.approved) {
-      const st = await rpc('apps_status').catch(() => null);
-      if (st && st.rancho && !st.avanzada_suspendida) offerAvanzada();
+      if (st && st.prueba_terminada) logout(TRIAL_OVER);
+      else if (st && st.rancho && !st.avanzada_suspendida) offerAvanzada();
       else logout(st && st.avanzada_suspendida ? 'Tu acceso a Avanzada está suspendido. Habla con el administrador.' : 'Tu cuenta no tiene acceso. Pídeselo al administrador.');
     }
-    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); checkRequests(); loadRoutes(); loadPoints(); refreshPois(); status(`Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 2500); }
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); checkRequests(); loadRoutes(); loadPoints(); refreshPois();
+      status(st && st.dias_prueba != null && st.dias_prueba <= 7 ? `Hola${p.name ? ', ' + esc(p.name) : ''} 👋 · te ${st.dias_prueba === 1 ? 'queda 1 día' : `quedan ${st.dias_prueba} días`} de prueba` : `Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 4000); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
       : /invalid/i.test(err.message) ? 'Correo o contraseña incorrectos.' : err.message;
@@ -1343,9 +1345,13 @@ async function verifyAccess() {
   if (!session) return showLogin();
   if (!navigator.onLine) return;
   try {
+    await rpc('touch').catch(() => {});   // revisa también la prueba de 30 días
     const p = await loadProfile();
-    if (!p || !p.approved) return logout('Tu acceso a Avanzada se ha retirado. Habla con el administrador.');
-    rpc('touch').catch(() => {}); checkRequests();
+    if (!p || !p.approved) {
+      const st = await rpc('apps_status').catch(() => null);
+      return logout(st && st.prueba_terminada ? TRIAL_OVER : 'Tu acceso a Avanzada se ha retirado. Habla con el administrador.');
+    }
+    checkRequests();
   } catch (err) {
     if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
   }
@@ -1377,8 +1383,37 @@ let requests = [];
 const loadRequests = async () => (requests = await api('/rest/v1/access_requests?select=*&order=created_at.asc') || []);
 const nReq = n => n === 1 ? '1 persona pide acceso' : `${n} personas piden acceso`;
 /** Al abrir la app, avisa al administrador si hay solicitudes que no ha visto. */
+const TRIAL_OVER = 'Tu prueba de 30 días ha terminado. Ya hemos avisado al administrador para que te dé más tiempo.';
+// Pruebas de 30 días: avisa al administrador de quién ha terminado y le deja decidir
+async function checkTrials() {
+  if (!isAdmin() || !sheet.hidden) return;
+  let list = []; try { list = await rpc('admin_trials') || []; } catch { return; }
+  const pend = list.filter(t => t.expired && !t.reviewed);
+  const key = pend.map(t => t.id).sort().join(',') + '|' + new Date().toDateString();
+  if (pend.length && store.get('trialSeen', '') !== key) { store.set('trialSeen', key); trialsSheet(pend); }
+}
+function trialsSheet(pend) {
+  openSheet(pend.length === 1 ? 'Una prueba ha terminado' : `${pend.length} pruebas han terminado`, '<p>Sus 30 días se acabaron y están bloqueados en Avanzada y Rancho. Decide qué hacer con cada uno:</p>', [{ label: 'Más tarde' }]);
+  $('sheetBody').insertAdjacentHTML('beforeend', `<div class="list">${pend.map((t, i) => `<button data-t="${i}"><span class="ic" style="background:#C8553D">⏳</span><span class="tx">${esc(t.name || t.email)}<small>${esc(t.email)} · ${esc((t.apps || []).map(a => a === 'rancho' ? 'Rancho' : 'Avanzada').join(' y ') || 'sin apps')}</small></span></button>`).join('')}</div>`);
+  $('sheetBody').querySelectorAll('[data-t]').forEach(b => b.onclick = () => trialSheet(pend[b.dataset.t], pend));
+}
+function trialSheet(t, pend) {
+  const done = msg => { status(msg, 3000); const rest = (pend || []).filter(x => x.id !== t.id); rest.length ? trialsSheet(rest) : closeSheet(); };
+  openSheet(t.name || t.email, `<p>${esc(t.email)}\nTenía: ${esc((t.apps || []).map(a => a === 'rancho' ? 'Rancho' : 'Avanzada').join(' y ') || '—')}</p>`, [
+    { label: 'Dejar bloqueado', cls: 'danger', fn: async () => { try { await rpc('admin_trial_dismiss', { uid: t.id }); done('Se queda bloqueado'); } catch (err) { status('Error: ' + esc(err.message), 5000); } } },
+    { label: '30 días más', fn: async () => { try { await rpc('admin_extend', { uid: t.id, p_days: 30 }); done('Desbloqueado 30 días ✓'); } catch (err) { status('Error: ' + esc(err.message), 5000); } } },
+    { label: 'Para siempre', cls: 'main', fn: async () => { try { await rpc('admin_extend', { uid: t.id, p_days: null }); done('Desbloqueado para siempre ✓'); } catch (err) { status('Error: ' + esc(err.message), 5000); } } }
+  ]);
+}
+async function allTrialsSheet() {
+  let list = []; try { list = await rpc('admin_trials') || []; } catch (err) { return status('Error: ' + esc(err.message), 5000); }
+  if (!list.length) return openSheet('Pruebas de 30 días', '<p>Nadie está de prueba. Las cuentas nuevas tendrán 30 días.</p>', [{ label: 'Cerrar', cls: 'main' }]);
+  listSheet('Pruebas de 30 días', list.map(t => ({ label: t.name || t.email, sub: t.expired ? (t.reviewed ? 'Bloqueado' : 'Prueba terminada') : `Le ${t.dias === 1 ? 'queda 1 día' : `quedan ${t.dias} días`}`,
+    icon: t.expired ? '⏳' : '✓', color: t.expired ? '#C8553D' : '#5E7A3E', fn: () => trialSheet(t) })));
+}
 async function checkRequests() {
   if (!isAdmin()) return;
+  checkTrials();
   try { await loadRequests(); } catch { return; }
   const last = requests.length ? requests[requests.length - 1].created_at : '';
   if (!last || last <= store.get('reqSeen', '') || !sheet.hidden) return;
@@ -1840,7 +1875,8 @@ $('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, 
   { label: 'Zonas guardadas y espacio', icon: '▤', color: '#455A64', fn: storageInfo },
   { label: 'Instalar en el móvil', icon: '▣', color: '#455A64', fn: installHelp },
   { label: 'Ayuda y fuentes de los mapas', sub: 'Avanzada versión ' + APP_VERSION, icon: '?', color: '#455A64', fn: () => alertSheet('Avanzada ' + APP_VERSION, HELP) },
-  ...(isAdmin() ? [{ label: 'Usuarios', sub: requests.length ? nReq(requests.length) : 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel }] : []),
+  ...(isAdmin() ? [{ label: 'Usuarios', sub: requests.length ? nReq(requests.length) : 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel },
+    { label: 'Pruebas de 30 días', sub: 'Quién está de prueba y ampliarla', icon: '⏳', color: '#C8553D', fn: allTrialsSheet }] : []),
   { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet }
 ]));
 // ------------------------------------------------------------------ vista 3D (vista3d.html, también la usa la app Android)
