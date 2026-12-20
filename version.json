@@ -1,7 +1,7 @@
 {
-  "web": "1.0.26",
-  "android": 29,
-  "android_nombre": "1.0.29",
+  "web": "1.0.27",
+  "android": 30,
+  "android_nombre": "1.0.30",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Las cuentas nuevas tienen 30 días de prueba; al acabar, el administrador decide si darles más tiempo."
+  "novedades": "Usuarios: el mismo panel que en Rancho, con prueba de 30 días, bloquear, ocultar y más opciones."
 }

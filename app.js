@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.26';
+const APP_VERSION = '1.0.27';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -1390,7 +1390,7 @@ async function checkTrials() {
   let list = []; try { list = await rpc('admin_trials') || []; } catch { return; }
   const pend = list.filter(t => t.expired && !t.reviewed);
   const key = pend.map(t => t.id).sort().join(',') + '|' + new Date().toDateString();
-  if (pend.length && store.get('trialSeen', '') !== key) { store.set('trialSeen', key); trialsSheet(pend); }
+  if (pend.length && store.get('trialSeen', '') !== key) { store.set('trialSeen', key); openSheet(pend.length === 1 ? 'Una prueba de 30 días ha terminado' : `${pend.length} pruebas de 30 días han terminado`, `<p>${esc(pend.map(t => '· ' + (t.name || t.email)).join('\n'))}</p>`, [{ label: 'Más tarde' }, { label: 'Ver usuarios', cls: 'main', fn: adminPanel }]); }
 }
 function trialsSheet(pend) {
   openSheet(pend.length === 1 ? 'Una prueba ha terminado' : `${pend.length} pruebas han terminado`, '<p>Sus 30 días se acabaron y están bloqueados en Avanzada y Rancho. Decide qué hacer con cada uno:</p>', [{ label: 'Más tarde' }]);
@@ -1447,7 +1447,22 @@ function credentialsSheet(q, email, pw) {
       : location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Tu acceso a Avanzada')}&body=${encodeURIComponent(txt)}` }
   ]);
 }
-async function adminPanel() {
+// Panel de usuarios común con Rancho (el mismo en las dos apps)
+function adminPanel() {
+  closeSheet();
+  if (!navigator.onLine) return alertSheet('Sin conexión', 'El panel de usuarios necesita internet.');
+  if (document.getElementById('usersFrame')) return;
+  const f = document.createElement('iframe');
+  f.id = 'usersFrame'; f.src = 'https://dumascougar.github.io/rancho/usuarios.html?app=avanzada&v=' + APP_VERSION; f.title = 'Usuarios';
+  f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:3000;background:#FBF7EF';
+  document.body.appendChild(f);
+}
+addEventListener('message', e => {
+  if (e.origin !== location.origin) return;
+  if (e.data?.type === 'usuarios-close') { document.getElementById('usersFrame')?.remove(); session = store.get('session', session); }
+  if (e.data?.type === 'usuarios-changed' || e.data?.type === 'usuarios-session') session = store.get('session', session);
+});
+async function adminPanelOld() {
   if (!navigator.onLine) return alertSheet('Sin conexión', 'El panel de usuarios necesita internet.');
   openSheet('Usuarios', '<p>Cargando…</p>', [{ label: 'Cerrar' }]);
   let users;
@@ -1876,7 +1891,7 @@ $('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, 
   { label: 'Instalar en el móvil', icon: '▣', color: '#455A64', fn: installHelp },
   { label: 'Ayuda y fuentes de los mapas', sub: 'Avanzada versión ' + APP_VERSION, icon: '?', color: '#455A64', fn: () => alertSheet('Avanzada ' + APP_VERSION, HELP) },
   ...(isAdmin() ? [{ label: 'Usuarios', sub: requests.length ? nReq(requests.length) : 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel },
-    { label: 'Pruebas de 30 días', sub: 'Quién está de prueba y ampliarla', icon: '⏳', color: '#C8553D', fn: allTrialsSheet }] : []),
+] : []),
   { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet }
 ]));
 // ------------------------------------------------------------------ vista 3D (vista3d.html, también la usa la app Android)
