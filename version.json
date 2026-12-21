@@ -1,7 +1,7 @@
 {
-  "web": "1.0.29",
+  "web": "1.0.30",
   "android": 31,
   "android_nombre": "1.0.31",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Aviso automático de Rancho e Instrucción si aún no las tienes."
+  "novedades": "Botones en una línea; si son muchos, en dos."
 }

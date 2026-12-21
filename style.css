@@ -189,3 +189,16 @@ body.navon .searchpill{display:none}
 .login-card .uses label:has(:checked){border-color:#1b3352;background:#e6edf5}
 .login-card .back{border:0;background:none;color:#1b3352;font-weight:700;font-size:15px;padding:12px 0 0;min-height:44px}
 .donet{font-size:16px;color:#3c5068;overflow-wrap:anywhere}
+
+/* ===== Familia Trinchera · botones: en una línea; si son muchos, más pequeños y en dos líneas ===== */
+.actions:not(:has(>div,>p,>label,>input,>select,>textarea,>ul)){display:grid!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;align-items:stretch}
+.actions:not(:has(>div,>p,>label,>input,>select,>textarea,>ul)):has(>:nth-child(4)){grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+.actions:not(:has(>div,>p,>label,>input,>select,>textarea,>ul)):has(>:nth-child(5)){grid-template-columns:repeat(3,minmax(0,1fr))}
+.actions:not(:has(>div,>p,>label,>input,>select,>textarea,>ul)):has(>:nth-child(7)){grid-template-columns:repeat(4,minmax(0,1fr))}
+.actions:not(:has(>div,>p,>label,>input,>select,>textarea,>ul))>*{min-width:0;width:auto;margin:0;white-space:normal;text-align:center;line-height:1.15;padding-left:8px;padding-right:8px;font-size:clamp(12px,3.5vw,15px)}
+.actions:not(:has(>div,>p,>label,>input,>select,>textarea,>ul)):has(>:nth-child(4))>*{font-size:clamp(11.5px,3.2vw,14px);min-height:42px}
+.chips:has(>button){display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+.chips:has(>button:nth-child(5)){grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}
+.chips:has(>button:nth-child(7)){grid-template-columns:repeat(4,minmax(0,1fr))}
+.chips:has(>button:nth-child(9)){grid-template-columns:repeat(5,minmax(0,1fr))}
+.chips>button{min-width:0;white-space:normal;text-align:center;line-height:1.15;padding-left:6px;padding-right:6px;font-size:clamp(11.5px,3.3vw,14px)}
