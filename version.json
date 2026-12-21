@@ -1,7 +1,7 @@
 {
-  "web": "1.0.30",
-  "android": 31,
-  "android_nombre": "1.0.31",
+  "web": "1.0.31",
+  "android": 32,
+  "android_nombre": "1.0.32",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Botones en una línea; si son muchos, en dos."
+  "novedades": "Marcha y bici desde Instrucción: graba con reloj grande y se apunta allí al terminar."
 }
