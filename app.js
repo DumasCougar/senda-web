@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.31';
+const APP_VERSION = '1.0.32';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -181,6 +181,7 @@ function openSheet(title, bodyHtml, actions = []) {
   const f = sheet.querySelector('input,textarea,select,.list button,.actions button'); if (f) setTimeout(() => f.focus(), 50);
 }
 function closeSheet() { sheet.hidden = true; }
+$('sheetX').addEventListener('click', closeSheet);
 sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
 function listSheet(title, items, extraActions = [{ label: 'Cerrar' }]) {
@@ -1404,6 +1405,7 @@ async function verifyAccess() {
       const st = await rpc('apps_status').catch(() => null);
       return logout(st && st.prueba_terminada ? TRIAL_OVER : 'Tu acceso a Avanzada se ha retirado. Habla con el administrador.');
     }
+    rpc('apps_status').then(st => { trialDays = st?.dias_prueba ?? null; }).catch(() => {});
     checkRequests(); novedades(); startInstr(); flushInstr();
   } catch (err) {
     if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
@@ -1411,23 +1413,24 @@ async function verifyAccess() {
 }
 const isAdmin = () => !!(profile && profile.approved && profile.role === 'admin');
 
+// «Mi cuenta» es común a toda la familia (rancho/familia/cuenta.js); aquí solo va lo particular de Avanzada
 function accountSheet() {
-  openSheet('Mi cuenta', `<p>Avanzada versión ${APP_VERSION}\n${esc(session?.user?.email || '')}${isAdmin() ? '\nAdministrador' : ''}</p>
-    <div class="list"><button id="toRancho"><span class="ic" style="background:#C8553D">🍲</span><span class="tx">Rancho<small>Menús, recetas y lista de la compra · misma cuenta</small></span></button></div>
-    <label for="nPass">Nueva contraseña</label><input id="nPass" type="text" autocomplete="new-password" placeholder="Mínimo 6 caracteres">`, [
-    { label: 'Cerrar sesión', cls: 'danger', fn: () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout()) },
-    { label: 'Cerrar' },
-    { label: 'Cambiar contraseña', cls: 'main', keep: true, fn: async () => {
-      const pw = $('nPass').value;
-      if (pw.length < 6) return status('La contraseña debe tener al menos 6 caracteres', 3000);
-      try { await ensureFresh(); const r = await fetch(SUPA + '/auth/v1/user', { method: 'PUT', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
-        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.msg || j.message || 'Error ' + r.status); }
-        closeSheet(); status('Contraseña cambiada ✓', 3000);
-      } catch (err) { status('No se pudo cambiar: ' + esc(err.message), 5000); }
-    } }
-  ]);
-  $('toRancho').onclick = () => { closeSheet(); openRancho(); };
+  TrincheraCuenta.open({
+    app: 'avanzada', version: APP_VERSION, versionKey: 'web', name: profile?.name, email: session?.user?.email, admin: isAdmin(), requests: requests.length, trialDays,
+    own: [
+      { icon: '🔔', label: 'Fuera de ruta', sub: `a ${store.get('offRoute', 30)} m`, fn: offRouteSheet },
+      { icon: '🗺️', label: 'Mapas', sub: 'guardados', fn: storageInfo },
+      { icon: 'ℹ️', label: 'Ayuda', fn: () => alertSheet('Avanzada ' + APP_VERSION, HELP) },
+    ],
+    sheet: (t, html) => { openSheet(t, html); return $('sheetBody'); }, close: closeSheet, users: adminPanel,
+    openApp: id => id === 'rancho' ? openRancho() : window.open(INSTR_URL, '_blank', 'noopener'),
+    password: async pw => { await ensureFresh();
+      const r = await fetch(SUPA + '/auth/v1/user', { method: 'PUT', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.msg || j.message || 'Error ' + r.status); } },
+    confirm: confirmSheet, logout: () => logout(), toast: t => status(esc(t), 3000),
+  });
 }
+let trialDays = null;
 
 // ------------------------------------------------------------------ panel de administración
 const ago = t => { if (!t) return 'nunca'; const m = (Date.now() - new Date(t)) / 60000;
@@ -1929,6 +1932,7 @@ $('bSites').addEventListener('click', sitesSheet);
 
 // ------------------------------------------------------------------ menú
 $('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, [
+  { label: 'Mi cuenta', sub: isAdmin() && requests.length ? nReq(requests.length) : session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet },
   { label: 'Medir distancias', sub: 'Tocando puntos en el mapa', icon: '📏', color: '#E65100', fn: startMeasure },
   { label: 'Buscar municipio o lugar', sub: 'Los municipios funcionan sin cobertura', icon: '⌕', color: '#1E5AA8', fn: searchMunicipio },
   { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', color: '#1E5AA8', fn: () => $('fileGpx').click() },
@@ -1942,10 +1946,7 @@ $('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, 
   { label: 'Aviso fuera de ruta', sub: `A ${store.get('offRoute', 30)} m de la ruta`, icon: '!', color: '#E65100', fn: offRouteSheet },
   { label: 'Zonas guardadas y espacio', icon: '▤', color: '#455A64', fn: storageInfo },
   { label: 'Instalar en el móvil', icon: '▣', color: '#455A64', fn: installHelp },
-  { label: 'Ayuda y fuentes de los mapas', sub: 'Avanzada versión ' + APP_VERSION, icon: '?', color: '#455A64', fn: () => alertSheet('Avanzada ' + APP_VERSION, HELP) },
-  ...(isAdmin() ? [{ label: 'Usuarios', sub: requests.length ? nReq(requests.length) : 'Añadir, suspender o eliminar', icon: '★', color: '#1B3352', fn: adminPanel },
-] : []),
-  { label: 'Mi cuenta', sub: session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet }
+  { label: 'Ayuda y fuentes de los mapas', sub: 'Avanzada versión ' + APP_VERSION, icon: '?', color: '#455A64', fn: () => alertSheet('Avanzada ' + APP_VERSION, HELP) }
 ]));
 // ------------------------------------------------------------------ vista 3D (vista3d.html, también la usa la app Android)
 function open3d() {

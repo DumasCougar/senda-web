@@ -39,7 +39,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .sheet{position:fixed;inset:0;z-index:1000;background:#0005;display:flex;align-items:flex-end;justify-content:center}
 .sheet[hidden]{display:none}
 .sheet-card{background:var(--cream);width:100%;max-width:520px;max-height:85vh;overflow:auto;border-radius:22px 22px 0 0;
-  padding:18px 18px calc(16px + var(--sb))}
+  position:relative;padding:18px 18px calc(16px + var(--sb))}
 @media (min-width:700px){.sheet{align-items:center}.sheet-card{border-radius:22px}}
 .sheet h2{font-size:20px;margin:0 0 10px}
 .sheet p{margin:6px 0;white-space:pre-line}
@@ -213,3 +213,7 @@ body.navon .searchpill{display:none}
 #bigClock span{font-size:13px;opacity:.85}
 #bigClock.blink b{animation:bcBlink 1.2s steps(2) infinite}
 @keyframes bcBlink{50%{opacity:.3}}
+
+.sheet .x{position:absolute;right:12px;top:12px;width:40px;height:40px;border:0;border-radius:50%;background:#F1EEE6;font-size:22px;line-height:1;padding:0;z-index:2}
+.sheet h2{padding-right:46px}
+.actions .main.danger{background:#a3271d;border-color:#a3271d;color:#fff}
