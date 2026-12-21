@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.27';
+const APP_VERSION = '1.0.28';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -1291,7 +1291,7 @@ $('loginForm').addEventListener('submit', async e => {
       else if (st && st.rancho && !st.avanzada_suspendida) offerAvanzada();
       else logout(st && st.avanzada_suspendida ? 'Tu acceso a Avanzada está suspendido. Habla con el administrador.' : 'Tu cuenta no tiene acceso. Pídeselo al administrador.');
     }
-    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); checkRequests(); loadRoutes(); loadPoints(); refreshPois();
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); checkRequests(); novedades(); loadRoutes(); loadPoints(); refreshPois();
       status(st && st.dias_prueba != null && st.dias_prueba <= 7 ? `Hola${p.name ? ', ' + esc(p.name) : ''} 👋 · te ${st.dias_prueba === 1 ? 'queda 1 día' : `quedan ${st.dias_prueba} días`} de prueba` : `Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 4000); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
@@ -1318,6 +1318,18 @@ async function openRancho() {
     if (!st.rancho) await rpc('rancho_self_join');
     window.open(RANCHO_URL, '_blank', 'noopener');
   } catch (err) { status(!navigator.onLine ? 'Necesitas conexión para abrir Rancho' : esc(err.message), 5000); }
+}
+// Apps de la familia Trinchera que el usuario aún no tiene: aviso automático (rancho/familia/apps.json)
+const INSTR_URL = 'https://dumascougar.github.io/instruccion/';
+function novedades() {
+  if (!window.TrincheraNovedades || !session) return;
+  TrincheraNovedades.check({ current: 'avanzada', user: session.user.id,
+    has: async () => {
+      const st = await rpc('apps_status');
+      const u = await api('/auth/v1/user').catch(() => null);
+      return { avanzada: true, rancho: !!st.rancho, instruccion: !!(u && u.user_metadata && u.user_metadata.instruccion && u.user_metadata.instruccion.profile) };
+    },
+    open: app => app.id === 'rancho' ? openRancho() : window.open(app.url || INSTR_URL, '_blank', 'noopener') });
 }
 // Pedir acceso sin tener cuenta: la solicitud le llega al administrador (tabla access_requests)
 function askMode(on) {
@@ -1351,7 +1363,7 @@ async function verifyAccess() {
       const st = await rpc('apps_status').catch(() => null);
       return logout(st && st.prueba_terminada ? TRIAL_OVER : 'Tu acceso a Avanzada se ha retirado. Habla con el administrador.');
     }
-    checkRequests();
+    checkRequests(); novedades();
   } catch (err) {
     if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
   }
