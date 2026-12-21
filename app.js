@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.30';
+const APP_VERSION = '1.0.31';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -12,6 +12,9 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('senda.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('senda.' + k, JSON.stringify(v)); } catch {} }
 };
+// Desde Instrucción: ?instruccion=walk|bike&d=AAAA-MM-DD → grabar la marcha o la bici y apuntarla allí al terminar
+(() => { const q = new URLSearchParams(location.search), k = q.get('instruccion');
+  if (k) { store.set('instrPending', { kind: k === 'bike' ? 'bike' : 'walk', d: q.get('d') || '' }); history.replaceState(null, '', location.pathname); } })();
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 function haversine(a, b) {
   const R = 6371000, r = Math.PI / 180;
@@ -1168,7 +1171,10 @@ function drawStats() {
     document.querySelector('.panel').classList.add('recording');
     $('bPause').hidden = false; $('bPause').textContent = rec.paused ? '▶' : '❚❚'; $('bPause').classList.toggle('paused', !!rec.paused);
     $('sTime').classList.toggle('blink', !!rec.paused);
+    bigClock.hidden = false; bigClock.classList.toggle('blink', !!rec.paused);
+    bigClock.innerHTML = `<small>${rec.act ? (rec.act.kind === 'bike' ? 'Bici' : 'Marcha') + ' · Instrucción' : 'Grabando'}</small><b>${fmtTime(recElapsed())}</b><span>${nf2.format(rec.dist / 1000)} km</span>`;
   } else {
+    bigClock.hidden = true;
     document.querySelector('.panel').classList.remove('recording');
     $('bPause').hidden = true; $('sTime').classList.remove('blink');
     $('sDist').textContent = $('sTime').textContent = $('sGain').textContent = '—';
@@ -1190,6 +1196,38 @@ function startRec() {
   drawStats();
   status('Grabando. Deja la pantalla encendida mientras caminas.', 4000);
 }
+// Reloj grande mientras se graba (toca para el menú de grabación)
+const bigClock = Object.assign(document.createElement('button'), { id: 'bigClock', hidden: true, type: 'button' });
+document.body.appendChild(bigClock);
+bigClock.addEventListener('click', () => rec.on && recMenu());
+// Marcha o bici empezada desde Instrucción
+function startInstr() {
+  const p = store.get('instrPending', null);
+  if (!p || !session) return;
+  store.set('instrPending', null);
+  if (!rec.on) startRec();
+  rec.act = p; store.set('rec', rec); drawStats();
+  status(`${p.kind === 'bike' ? 'Bici' : 'Marcha'} para Instrucción: grabando. Al terminar pulsa «■ Parar» y se apunta sola.`, 6000);
+}
+async function flushInstr() {
+  const out = store.get('instrOut', []);
+  if (!out.length || !session) return !out.length;
+  try {
+    const u = await api('/auth/v1/user');
+    const inbox = (u && u.user_metadata && u.user_metadata.instruccion_inbox) || [];
+    await api('/auth/v1/user', { method: 'PUT', body: { data: { instruccion_inbox: inbox.concat(out) } } });
+    store.set('instrOut', []); return true;
+  } catch { return false; }
+}
+async function sendInstr(act, min, km, gain) {
+  const out = store.get('instrOut', []);
+  out.push({ id: 'w' + uid(), kind: act.kind, d: act.d || new Date().toISOString().slice(0, 10), min, km: Math.round(km * 10) / 10, gain, src: 'avanzada-web' });
+  store.set('instrOut', out);
+  const ok = await flushInstr(), lbl = act.kind === 'bike' ? 'Bici' : 'Marcha';
+  openSheet(ok ? `${lbl} apuntada en Instrucción ✓` : `${lbl} guardada`,
+    `<p><b>${min} min</b> · ${nf2.format(km)} km · ${gain} m de desnivel</p><p class="soft">${ok ? 'El Sargento ya la tiene en tu semana.' : 'Se apuntará en Instrucción en cuanto tengas cobertura.'}</p>`,
+    [{ label: 'Quedarme aquí' }, { label: 'Volver a Instrucción', cls: 'main', fn: () => { location.href = INSTR_URL; } }]);
+}
 function defaultName(t) {
   return 'Recorrido ' + new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
@@ -1203,6 +1241,9 @@ function stopDialog() {
 }
 async function finishRec(name) {
   const pts = rec.pts.slice();
+  const act = rec.act, actMin = Math.floor(recElapsed() / 60000), actKm = rec.dist / 1000, actGain = Math.round(rec.gain);
+  rec.act = null;
+  if (act && name != null && actMin >= 1) sendInstr(act, actMin, actKm, actGain);
   rec.on = false; rec.pts = [];
   store.set('rec', null);
   clearInterval(ticker);
@@ -1291,7 +1332,7 @@ $('loginForm').addEventListener('submit', async e => {
       else if (st && st.rancho && !st.avanzada_suspendida) offerAvanzada();
       else logout(st && st.avanzada_suspendida ? 'Tu acceso a Avanzada está suspendido. Habla con el administrador.' : 'Tu cuenta no tiene acceso. Pídeselo al administrador.');
     }
-    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); checkRequests(); novedades(); loadRoutes(); loadPoints(); refreshPois();
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); checkRequests(); novedades(); startInstr(); flushInstr(); loadRoutes(); loadPoints(); refreshPois();
       status(st && st.dias_prueba != null && st.dias_prueba <= 7 ? `Hola${p.name ? ', ' + esc(p.name) : ''} 👋 · te ${st.dias_prueba === 1 ? 'queda 1 día' : `quedan ${st.dias_prueba} días`} de prueba` : `Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 4000); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
@@ -1363,7 +1404,7 @@ async function verifyAccess() {
       const st = await rpc('apps_status').catch(() => null);
       return logout(st && st.prueba_terminada ? TRIAL_OVER : 'Tu acceso a Avanzada se ha retirado. Habla con el administrador.');
     }
-    checkRequests(); novedades();
+    checkRequests(); novedades(); startInstr(); flushInstr();
   } catch (err) {
     if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
   }
@@ -2010,7 +2051,7 @@ FUENTES
 · Fotos de paredes: Wikimedia Commons, con autor y licencia en cada ficha.`;
 
 // ------------------------------------------------------------------ arranque
-if (session) verifyAccess(); else showLogin();
+if (session) { verifyAccess(); setTimeout(startInstr, 1500); } else showLogin();
 window.addEventListener('online', () => { verifyAccess(); syncRoutes(); syncPoints(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncRoutes(); syncPoints(); } });
 loadPois(); loadRoutes(); loadPoints();

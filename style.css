@@ -202,3 +202,14 @@ body.navon .searchpill{display:none}
 .chips:has(>button:nth-child(7)){grid-template-columns:repeat(4,minmax(0,1fr))}
 .chips:has(>button:nth-child(9)){grid-template-columns:repeat(5,minmax(0,1fr))}
 .chips>button{min-width:0;white-space:normal;text-align:center;line-height:1.15;padding-left:6px;padding-right:6px;font-size:clamp(11.5px,3.3vw,14px)}
+
+/* Reloj grande mientras se graba (también para la marcha o la bici de Instrucción) */
+#bigClock{position:fixed;bottom:calc(92px + var(--sb));left:50%;white-space:nowrap;transform:translateX(-50%);z-index:550;border:0;border-radius:18px;
+  background:rgba(7,18,48,.92);color:#fff;padding:6px 20px 8px;display:flex;flex-direction:column;align-items:center;line-height:1.05;
+  box-shadow:0 6px 20px rgba(0,0,0,.25);font-family:inherit;cursor:pointer}
+#bigClock[hidden]{display:none}
+#bigClock small{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#C8975A;font-weight:700}
+#bigClock b{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}
+#bigClock span{font-size:13px;opacity:.85}
+#bigClock.blink b{animation:bcBlink 1.2s steps(2) infinite}
+@keyframes bcBlink{50%{opacity:.3}}
