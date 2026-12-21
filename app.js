@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.28';
+const APP_VERSION = '1.0.29';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);

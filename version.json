@@ -1,7 +1,7 @@
 {
-  "web": "1.0.28",
+  "web": "1.0.29",
   "android": 30,
   "android_nombre": "1.0.30",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Aviso automático de las otras apps de la familia Trinchera (Rancho e Instrucción) si aún no las tienes."
+  "novedades": "Aviso automático de Rancho e Instrucción si aún no las tienes, también en la app de Android."
 }
