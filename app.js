@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.34';
+const APP_VERSION = '1.0.35';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -1450,13 +1450,13 @@ async function checkTrials() {
   if (pend.length && store.get('trialSeen', '') !== key) { store.set('trialSeen', key); openSheet(pend.length === 1 ? 'Una prueba de 30 días ha terminado' : `${pend.length} pruebas de 30 días han terminado`, `<p>${esc(pend.map(t => '· ' + (t.name || t.email)).join('\n'))}</p>`, [{ label: 'Más tarde' }, { label: 'Ver usuarios', cls: 'main', fn: adminPanel }]); }
 }
 function trialsSheet(pend) {
-  openSheet(pend.length === 1 ? 'Una prueba ha terminado' : `${pend.length} pruebas han terminado`, '<p>Sus 30 días se acabaron y están bloqueados en Avanzada y Rancho. Decide qué hacer con cada uno:</p>', [{ label: 'Más tarde' }]);
-  $('sheetBody').insertAdjacentHTML('beforeend', `<div class="list">${pend.map((t, i) => `<button data-t="${i}"><span class="ic" style="background:#C8553D">⏳</span><span class="tx">${esc(t.name || t.email)}<small>${esc(t.email)} · ${esc((t.apps || []).map(a => a === 'rancho' ? 'Rancho' : 'Avanzada').join(' y ') || 'sin apps')}</small></span></button>`).join('')}</div>`);
+  openSheet(pend.length === 1 ? 'Una prueba ha terminado' : `${pend.length} pruebas han terminado`, '<p>Sus 30 días se acabaron y están bloqueados en Avanzada, Rancho e Instrucción. Decide qué hacer con cada uno:</p>', [{ label: 'Más tarde' }]);
+  $('sheetBody').insertAdjacentHTML('beforeend', `<div class="list">${pend.map((t, i) => `<button data-t="${i}"><span class="ic" style="background:#C8553D">⏳</span><span class="tx">${esc(t.name || t.email)}<small>${esc(t.email)} · ${esc((t.apps || []).map(a => ({ avanzada: 'Avanzada', rancho: 'Rancho', instruccion: 'Instrucción' })[a] || a).join(', ') || 'sin apps')}</small></span></button>`).join('')}</div>`);
   $('sheetBody').querySelectorAll('[data-t]').forEach(b => b.onclick = () => trialSheet(pend[b.dataset.t], pend));
 }
 function trialSheet(t, pend) {
   const done = msg => { status(msg, 3000); const rest = (pend || []).filter(x => x.id !== t.id); rest.length ? trialsSheet(rest) : closeSheet(); };
-  openSheet(t.name || t.email, `<p>${esc(t.email)}\nTenía: ${esc((t.apps || []).map(a => a === 'rancho' ? 'Rancho' : 'Avanzada').join(' y ') || '—')}</p>`, [
+  openSheet(t.name || t.email, `<p>${esc(t.email)}\nTenía: ${esc((t.apps || []).map(a => ({ avanzada: 'Avanzada', rancho: 'Rancho', instruccion: 'Instrucción' })[a] || a).join(', ') || '—')}</p>`, [
     { label: 'Dejar bloqueado', cls: 'danger', fn: async () => { try { await rpc('admin_trial_dismiss', { uid: t.id }); done('Se queda bloqueado'); } catch (err) { status('Error: ' + esc(err.message), 5000); } } },
     { label: '30 días más', fn: async () => { try { await rpc('admin_extend', { uid: t.id, p_days: 30 }); done('Desbloqueado 30 días ✓'); } catch (err) { status('Error: ' + esc(err.message), 5000); } } },
     { label: 'Para siempre', cls: 'main', fn: async () => { try { await rpc('admin_extend', { uid: t.id, p_days: null }); done('Desbloqueado para siempre ✓'); } catch (err) { status('Error: ' + esc(err.message), 5000); } } }
