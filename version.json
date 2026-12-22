@@ -1,7 +1,7 @@
 {
-  "web": "1.0.32",
-  "android": 33,
-  "android_nombre": "1.0.33",
+  "web": "1.0.34",
+  "android": 34,
+  "android_nombre": "1.0.34",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Arreglado el cierre al abrir la app. Mi cuenta es igual en Avanzada, Rancho e Instrucción."
+  "novedades": "Enviar invitación desde Mi cuenta, para que se apunte más gente."
 }

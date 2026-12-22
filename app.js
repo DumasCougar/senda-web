@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.32';
+const APP_VERSION = '1.0.34';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -1318,7 +1318,8 @@ function logout(msg) {
 function showLogin(msg) {
   closeSheet(); askMode(false);
   $('login').hidden = false; $('lMsg').textContent = msg || '';
-  setTimeout(() => $('lEmail').focus(), 50);
+  setTimeout(() => { if (!$('loginForm').hidden) $('lEmail').focus(); }, 50);
+  window.TrincheraCuenta?.welcome('avanzada', () => askMode(true));
 }
 $('lVer').textContent = 'Versión ' + APP_VERSION;
 $('loginForm').addEventListener('submit', async e => {
