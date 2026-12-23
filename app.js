@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.35';
+const APP_VERSION = '1.0.36';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -288,7 +288,7 @@ map.on('click', e => {
     const b = L.latLngBounds(selA, e.latlng);
     endSelecting();
     selRect = L.rectangle(b, { color: '#FF5A1F', weight: 3, dashArray: '8 6', fillOpacity: 0.08 }).addTo(map);
-    map.fitBounds(b, { padding: [40, 40] });
+    leaveFollow(); map.fitBounds(b, { padding: [40, 40] });
     downloadDialogFor(b);
   }
 });
@@ -311,7 +311,7 @@ function searchSheet() {
           icon: '⌖', color: '#1E5AA8', fn: () => {
             const bb = x.boundingbox.map(Number);
             if (bb[1] - bb[0] > 0.002) map.fitBounds([[bb[0], bb[2]], [bb[1], bb[3]]]); else map.setView([+x.lat, +x.lon], 14);
-            setFollow(false);
+            leaveFollow();
             listSheet('¿Qué quieres hacer?', [
               { label: 'Guardar lo que se ve en pantalla', icon: '⤓', color: '#1B3352', fn: () => downloadDialogFor(map.getBounds()) },
               { label: 'Elegir una zona tocando dos esquinas', icon: '⬚', color: '#FF5A1F', fn: startSelecting }
@@ -714,7 +714,7 @@ window.addEventListener('message', async e => {
         localStorage.setItem('senda.u.' + meId() + '.vias', JSON.stringify(mias));
       } catch { error = 'No se ha podido guardar: no queda espacio en el navegador.'; }
       if (!error) await limpiaFoto(antes?.foto, mias);
-      if (!antes && o.mia.own && map.getZoom() < ZOOM_VIAS + 1) map.setView([o.mia.lat, o.mia.lon], ZOOM_VIAS + 1);
+      if (!antes && o.mia.own && map.getZoom() < ZOOM_VIAS + 1) { leaveFollow(); map.setView([o.mia.lat, o.mia.lon], ZOOM_VIAS + 1); }
       refreshPois();
       if (error && !antes && o.mia.own) { closeVia(); status(error, 6000); } else openVia(id, { error });
     } else {
@@ -733,7 +733,7 @@ function croquisSheet() {
     .filter(x => x.n).sort((a, b) => a.d - b.d);
   listSheet('Vías con croquis', l.map(({ v, n, d }) => ({ label: Escalada.titulo(v), icon: String(n), color: POI_STYLE.ESCALA.c,
     sub: [zona.get(v.id), `a ${d < 10000 ? (d / 1000).toFixed(1).replace('.', ',') : Math.round(d / 1000)} km`].filter(Boolean).join(' · '),
-    fn: () => { store.set('pois', true); store.set('viaGrado', 'todas'); setCat('ESCALA', true); map.setView([v.lat, v.lon], 17); openVia(v.id); } })));
+    fn: () => { store.set('pois', true); store.set('viaGrado', 'todas'); setCat('ESCALA', true); leaveFollow(); map.setView([v.lat, v.lon], 17); openVia(v.id); } })));
 }
 async function descargarVias() {
   if (!navigator.onLine) return status('Sin conexión', 3000);
@@ -1016,6 +1016,7 @@ function drawRoutes() {
 }
 function fitRoute(r) {
   const ll = r.segs.flat().map(p => [p[0], p[1]]).concat(r.wpts.map(w => [w.lat, w.lon]));
+  if (ll.length) leaveFollow();
   if (ll.length === 1) map.setView(ll[0], 15); else if (ll.length) map.fitBounds(ll, { padding: [40, 40] });
 }
 function routeInfo(r) {
@@ -1087,6 +1088,7 @@ async function cacheAround(lat, lon) {
 
 // ------------------------------------------------------------------ posición y grabación
 let me = null, meMarker = null, accCircle = null, follow = false, watchId = null;
+let autoFollow = true, firstCentered = false, course = null, courseFrom = null, lastMoving = 0, lastTouch = 0, gpsT = 0;
 const rec = store.get('rec', null) || { on: false, pts: [], start: 0, dist: 0, gain: 0, ref: null, alt: null, paused: false, pausedMs: 0, pauseAt: 0, gap: false };
 const trackCasing = L.polyline([], { color: '#fff', weight: 12, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
 const trackLine = L.polyline([], { color: '#C8643B', weight: 7, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
@@ -1106,9 +1108,12 @@ function onPos(p) {
     accCircle = L.circle(me, { radius: c.accuracy, color: '#FF5A1F', weight: 1, fillOpacity: 0.08, interactive: false }).addTo(map);
     meMarker = L.marker(me, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
   } else { meMarker.setLatLng(me); accCircle.setLatLng(me).setRadius(c.accuracy); }
-  if (follow) map.panTo(me, { animate: true });
   if (c.altitude != null && !rec.on) $('sAlt').textContent = Math.round(c.altitude) + ' m';
   if (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 0.8) gpsCourse = c.heading;
+  trackCourse(c);
+  gpsChip(c.accuracy);
+  if (!firstCentered) { firstCentered = true; if (autoFollow && !mapBusy()) { if (map.getZoom() < 14) map.setView(me, 15, { animate: false }); setFollow(true); } }
+  if (follow) centerAhead();
   if (rec.on) addPoint(c, p.timestamp);
   if (nav.on) navUpdate();
   cacheAround(c.latitude, c.longitude);
@@ -1129,12 +1134,44 @@ function addPoint(c, t) {
   if (Date.now() - lastSave > 10000) { store.set('rec', rec); lastSave = Date.now(); }
   drawStats();
 }
-function setFollow(on) { follow = on; $('bLocate').classList.toggle('follow', on); }
+// Hacia dónde vas: el rumbo del GPS o, si no lo da, lo que has avanzado
+function trackCourse(c) {
+  if ((c.speed || 0) > 0.8) { lastMoving = Date.now(); if (c.heading != null && !isNaN(c.heading)) course = c.heading; }
+  if (!courseFrom) { courseFrom = { p: me, t: Date.now() }; return; }
+  if (haversine(courseFrom.p, me) > Math.max(10, c.accuracy || 10)) {
+    if ((c.heading == null || isNaN(c.heading)) && Date.now() - courseFrom.t < 60000) { lastMoving = Date.now(); course = bearing(courseFrom.p, me); }
+    courseFrom = { p: me, t: Date.now() };
+  }
+}
+const moving = () => Date.now() - lastMoving < 6000;
+const mapBusy = () => placing || measuring || selecting || !sheet.hidden;
+// Centra el mapa dejando más terreno a la vista por delante de ti
+function centerAhead() {
+  if (!me || mapBusy()) return;
+  const z = map.getZoom(), s = map.getSize();
+  let p = map.project(me, z);
+  if (course != null) p = p.add([Math.sin(course * toRad) * s.x * 0.22, -Math.cos(course * toRad) * s.y * 0.22]);
+  map.panTo(map.unproject(p, z), { animate: true });
+}
+// Señal del GPS: verde hasta 10 m, naranja hasta 25 m, rojo si es peor o no hay señal
+function gpsChip(acc) {
+  const el = $('gpsAcc'); el.hidden = false;
+  el.className = 'gps ' + (acc == null || acc > 25 ? 'mal' : acc > 10 ? 'med' : 'bien');
+  el.textContent = acc == null ? 'GPS sin señal' : `GPS ±${Math.round(acc)} m`;
+  clearTimeout(gpsT); if (acc != null) gpsT = setTimeout(() => gpsChip(null), 60000);
+}
+function setFollow(on) { follow = on; $('bLocate').classList.toggle('follow', on); if (on) { autoFollow = true; centerAhead(); } }
+// Ir a ver otro sitio: el mapa se queda ahí hasta que pulses ◎
+function leaveFollow() { autoFollow = false; setFollow(false); }
 map.on('dragstart', () => setFollow(false));
+for (const ev of ['pointerdown', 'pointerup', 'wheel']) map.getContainer().addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true });
+map.on('zoomend', () => { if (follow) centerAhead(); });
+// Si moviste el mapa con el dedo y sigues en marcha, a los 15 segundos vuelve a ti
+setInterval(() => { if (autoFollow && !follow && me && moving() && !mapBusy() && Date.now() - lastTouch > 15000) setFollow(true); }, 2000);
 $('bLocate').addEventListener('click', () => {
   startWatch();
   if (!me) { status('Buscando señal GPS…', 3000); setFollow(true); return; }
-  if (map.getZoom() < 14) map.setView(me, 15); else map.panTo(me);
+  if (map.getZoom() < 14) map.setView(me, 15, { animate: false });
   setFollow(true);
 });
 
@@ -1639,8 +1676,9 @@ function startNav(path, name, strict, target) {
   if (navTargetMarker) map.removeLayer(navTargetMarker);
   navTargetMarker = L.marker(nav.target, { icon: L.divIcon({ className: '', iconSize: [34, 34], html: '<div class="pin big" style="background:#7A2E8E">◎</div>' }), interactive: false }).addTo(map);
   $('navCard').hidden = false; $('navName').textContent = name; document.body.classList.add('navon');
-  map.fitBounds(path, { padding: [60, 60] });
-  setFollow(true);
+  // Un vistazo a la ruta entera y enseguida el mapa se acerca y te sigue
+  setFollow(false); map.fitBounds(path, { padding: [60, 60] }); autoFollow = true; lastTouch = Date.now();
+  setTimeout(() => { if (nav.on && me && autoFollow && !mapBusy()) { if (map.getZoom() < 16) map.setView(me, 16, { animate: false }); setFollow(true); } }, 4000);
   if (me) navUpdate(); else drawNav();
 }
 function stopNav() {
@@ -1733,7 +1771,7 @@ function homeSheet() {
     { label: 'Volver a casa', sub: 'Camino más rápido con flecha', icon: '⌂', color: '#2F5D46', fn: () => goTo([home.lat, home.lon], 'Casa', true) },
     ...(rec.on && rec.pts.length > 1 ? [{ label: 'Volver por el mismo camino', sub: 'Por donde has venido grabando', icon: '↩', color: '#7A2E8E', fn: backtrack }] : []),
     { label: 'Mover la casa a mi posición', icon: '⊕', color: '#455A64', fn: setHomeHere },
-    { label: 'Ver la casa en el mapa', icon: '◎', color: '#455A64', fn: () => map.setView([home.lat, home.lon], Math.max(map.getZoom(), 15)) },
+    { label: 'Ver la casa en el mapa', icon: '◎', color: '#455A64', fn: () => { leaveFollow(); map.setView([home.lat, home.lon], Math.max(map.getZoom(), 15)); } },
     { label: 'Quitar la casa', icon: '✕', color: '#A3271D', fn: () => { home = null; store.set('home', null); drawHome(); } }
   ]);
 }
@@ -1767,7 +1805,7 @@ function manualPoint() {
     { label: 'Siguiente', cls: 'main', keep: true, fn: () => {
       const c = parseCoords($('mCoords').value);
       if (!c) return status('No entiendo esas coordenadas', 3000);
-      map.setView(c, Math.max(map.getZoom(), 14));
+      leaveFollow(); map.setView(c, Math.max(map.getZoom(), 14));
       addPointDialog(L.latLng(c[0], c[1]));
     } }
   ]);
@@ -1820,7 +1858,7 @@ async function loadMunis() {
 let searchMarker = null;
 function goToPlace(lat, lon, name, sub, bb) {
   if (bb) map.fitBounds(bb); else map.setView([lat, lon], 14);
-  setFollow(false);
+  leaveFollow();
   if (searchMarker) map.removeLayer(searchMarker);
   searchMarker = L.marker([lat, lon], { icon: L.divIcon({ className: '', iconSize: [34, 34], html: '<div class="pin big" style="background:#1E5AA8">⌖</div>' }), zIndexOffset: 800 })
     .on('click', () => { if (measuring) { mPts.push([lat, lon]); drawMeasure(); } else placeSheet(lat, lon, name, sub); }).addTo(map);
@@ -1994,7 +2032,7 @@ function pointsList() {
   if (!points.length) return alertSheet('Mis puntos', 'Mantén pulsado el mapa para marcar un punto.');
   listSheet('Mis puntos', [...points].sort((a, b) => b.time - a.time).map(p => ({
     label: p.title, sub: (USER_CATS[p.cat] || USER_CATS[6]).l, icon: (USER_CATS[p.cat] || USER_CATS[6]).g,
-    fn: () => map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15))
+    fn: () => { leaveFollow(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15)); }
   })));
 }
 async function storageInfo() {
@@ -2033,7 +2071,8 @@ EN RUTA (sin cobertura)
 · «● Grabar» guarda tu recorrido. En la web la pantalla debe seguir encendida (Avanzada la mantiene encendida mientras graba).
 · Si sigues una ruta y te alejas de ella, Avanzada pita y vibra. La distancia se cambia en el menú, en «Aviso fuera de ruta».
 · Mantén pulsado el mapa para marcar fuentes, pasos difíciles, aparcamientos…
-· El botón de posición te centra y te sigue.
+· El mapa te sigue y deja más terreno a la vista hacia donde vas. Si lo mueves con el dedo, a los 15 segundos vuelve a ti si sigues en marcha; con el botón de posición vuelve al momento.
+· La tarjeta del GPS dice la precisión: verde, buena (hasta 10 m); naranja, media (hasta 25 m); rojo, mala o sin señal.
 
 ESCALADA
 · En Sitios (★) está todo junto en el desplegable violeta «Escalada» (tócalo para abrirlo): ver, filtrar, descargar y añadir vías.

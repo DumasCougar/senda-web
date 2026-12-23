@@ -1,7 +1,7 @@
 {
-  "web": "1.0.35",
-  "android": 34,
-  "android_nombre": "1.0.34",
+  "web": "1.0.36",
+  "android": 35,
+  "android_nombre": "1.0.35",
   "apk": "https://github.com/DumasCougar/senda/releases/latest",
-  "novedades": "Enviar invitación desde Mi cuenta, para que se apunte más gente."
+  "novedades": "El mapa te sigue y deja más terreno a la vista hacia donde vas. La tarjeta del GPS se pone verde, naranja o roja según la señal."
 }
