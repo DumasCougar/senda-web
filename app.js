@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.37';
+const APP_VERSION = '1.0.38';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -12,9 +12,9 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('senda.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('senda.' + k, JSON.stringify(v)); } catch {} }
 };
-// Desde Instrucción: ?instruccion=walk|bike&d=AAAA-MM-DD → grabar la marcha o la bici y apuntarla allí al terminar
+// Desde Instrucción: ?instruccion=walk|run|bike&d=AAAA-MM-DD → grabar la marcha, la carrera o la bici y apuntarla allí al terminar
 (() => { const q = new URLSearchParams(location.search), k = q.get('instruccion');
-  if (k) { store.set('instrPending', { kind: k === 'bike' ? 'bike' : 'walk', d: q.get('d') || '' }); history.replaceState(null, '', location.pathname); } })();
+  if (k) { store.set('instrPending', { kind: ['bike', 'run'].includes(k) ? k : 'walk', d: q.get('d') || '' }); history.replaceState(null, '', location.pathname); } })();
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 function haversine(a, b) {
   const R = 6371000, r = Math.PI / 180;
@@ -1210,7 +1210,7 @@ function drawStats() {
     $('bPause').hidden = false; $('bPause').textContent = rec.paused ? '▶' : '❚❚'; $('bPause').classList.toggle('paused', !!rec.paused);
     $('sTime').classList.toggle('blink', !!rec.paused);
     bigClock.hidden = false; bigClock.classList.toggle('blink', !!rec.paused);
-    bigClock.innerHTML = `<small>${rec.act ? (rec.act.kind === 'bike' ? 'Bici' : 'Marcha') + ' · Instrucción' : 'Grabando'}</small><b>${fmtTime(recElapsed())}</b><span>${nf2.format(rec.dist / 1000)} km</span>`;
+    bigClock.innerHTML = `<small>${rec.act ? instrLabel(rec.act.kind) + ' · Instrucción' : 'Grabando'}</small><b>${fmtTime(recElapsed())}</b><span>${nf2.format(rec.dist / 1000)} km</span>`;
   } else {
     bigClock.hidden = true;
     document.querySelector('.panel').classList.remove('recording');
@@ -1238,14 +1238,15 @@ function startRec() {
 const bigClock = Object.assign(document.createElement('button'), { id: 'bigClock', hidden: true, type: 'button' });
 document.body.appendChild(bigClock);
 bigClock.addEventListener('click', () => rec.on && recMenu());
-// Marcha o bici empezada desde Instrucción
+// Marcha, carrera o bici empezada desde Instrucción
+function instrLabel(k) { return { bike: 'Bici', run: 'Carrera' }[k] || 'Marcha'; }
 function startInstr() {
   const p = store.get('instrPending', null);
   if (!p || !session) return;
   store.set('instrPending', null);
   if (!rec.on) startRec();
   rec.act = p; store.set('rec', rec); drawStats();
-  status(`${p.kind === 'bike' ? 'Bici' : 'Marcha'} para Instrucción: grabando. Al terminar pulsa «■ Parar» y se apunta sola.`, 6000);
+  status(`${instrLabel(p.kind)} para Instrucción: grabando. Al terminar pulsa «■ Parar» y se apunta sola.`, 6000);
 }
 async function flushInstr() {
   const out = store.get('instrOut', []);
@@ -1261,7 +1262,7 @@ async function sendInstr(act, min, km, gain) {
   const out = store.get('instrOut', []);
   out.push({ id: 'w' + uid(), kind: act.kind, d: act.d || new Date().toISOString().slice(0, 10), min, km: Math.round(km * 10) / 10, gain, src: 'avanzada-web' });
   store.set('instrOut', out);
-  const ok = await flushInstr(), lbl = act.kind === 'bike' ? 'Bici' : 'Marcha';
+  const ok = await flushInstr(), lbl = instrLabel(act.kind);
   openSheet(ok ? `${lbl} apuntada en Instrucción ✓` : `${lbl} guardada`,
     `<p><b>${min} min</b> · ${nf2.format(km)} km · ${gain} m de desnivel</p><p class="soft">${ok ? 'El Sargento ya la tiene en tu semana.' : 'Se apuntará en Instrucción en cuanto tengas cobertura.'}</p>`,
     [{ label: 'Quedarme aquí' }, { label: 'Volver a Instrucción', cls: 'main', fn: () => { location.href = INSTR_URL; } }]);
@@ -1551,7 +1552,7 @@ function requestSheet(q) {
 const randomPass = () => { const c = 'abcdefghjkmnpqrstuvwxyz23456789'; return [...crypto.getRandomValues(new Uint32Array(10))].map(x => c[x % c.length]).join(''); };
 /** Tras dar acceso: los datos para entrar, listos para mandárselos. */
 function credentialsSheet(q, email, pw) {
-  const txt = `Hola, ${q.name}. Ya tienes acceso a Avanzada.\n\nEntra en ${location.origin + location.pathname}\nUsuario: ${email}\nContraseña: ${pw}\n\nCámbiala al entrar, en Menú → Mi cuenta.`;
+  const txt = `Hola, ${q.name}. Ya tienes acceso a Avanzada.\n\nEntra en ${location.origin + location.pathname}\nUsuario: ${email}\nContraseña: ${pw}\n\nCámbiala al entrar, pulsando tu avatar, arriba a la derecha.`;
   openSheet('Acceso creado', `<p>Mándale sus datos para entrar:</p><textarea id="credT" rows="9" readonly>${esc(txt)}</textarea>`, [
     { label: 'Hecho', fn: adminPanel },
     { label: 'Copiar', keep: true, fn: async () => { try { await navigator.clipboard.writeText(txt); } catch { $('credT').select(); document.execCommand('copy'); } status('Copiado ✓', 2000); } },
@@ -1989,7 +1990,6 @@ $('bSites').addEventListener('click', sitesSheet);
 
 // ------------------------------------------------------------------ menú
 $('bMenu').addEventListener('click', () => listSheet('Avanzada ' + APP_VERSION, [
-  { label: 'Mi cuenta', sub: isAdmin() && requests.length ? nReq(requests.length) : session?.user?.email || '', icon: '◎', color: '#1B3352', fn: accountSheet },
   { label: 'Medir distancias', sub: 'Tocando puntos en el mapa', icon: '📏', color: '#E65100', fn: startMeasure },
   { label: 'Buscar municipio o lugar', sub: 'Los municipios funcionan sin cobertura', icon: '⌕', color: '#1E5AA8', fn: searchMunicipio },
   { label: 'Importar ruta GPX', sub: 'Desde Wikiloc u otra app', icon: '⤒', color: '#1E5AA8', fn: () => $('fileGpx').click() },
