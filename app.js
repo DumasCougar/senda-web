@@ -1,7 +1,7 @@
 /* Avanzada · versión web. Mapas IGN y militares, zonas sin conexión, GPX, puntos y grabación. */
 (() => {
 'use strict';
-const APP_VERSION = '1.0.36';
+const APP_VERSION = '1.0.37';
 
 // ------------------------------------------------------------------ utilidades
 const $ = id => document.getElementById(id);
@@ -1371,7 +1371,7 @@ $('loginForm').addEventListener('submit', async e => {
       else if (st && st.rancho && !st.avanzada_suspendida) offerAvanzada();
       else logout(st && st.avanzada_suspendida ? 'Tu acceso a Avanzada está suspendido. Habla con el administrador.' : 'Tu cuenta no tiene acceso. Pídeselo al administrador.');
     }
-    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); checkRequests(); novedades(); startInstr(); flushInstr(); loadRoutes(); loadPoints(); refreshPois();
+    else { $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); loadAvatar(); checkRequests(); novedades(); startInstr(); flushInstr(); loadRoutes(); loadPoints(); refreshPois();
       status(st && st.dias_prueba != null && st.dias_prueba <= 7 ? `Hola${p.name ? ', ' + esc(p.name) : ''} 👋 · te ${st.dias_prueba === 1 ? 'queda 1 día' : `quedan ${st.dias_prueba} días`} de prueba` : `Hola${p.name ? ', ' + esc(p.name) : ''} 👋`, 4000); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
@@ -1387,7 +1387,7 @@ function offerAvanzada() {
     { label: 'Activar Avanzada', cls: 'main', fn: async () => {
       try { await rpc('avanzada_self_join'); const p = await loadProfile();
         if (!p || !p.approved) throw new Error('No se pudo activar');
-        $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); loadRoutes(); loadPoints(); refreshPois(); status('¡Bienvenido a Avanzada! 🧭', 3000);
+        $('login').hidden = true; $('lPass').value = ''; rpc('touch').catch(() => {}); loadAvatar(); loadRoutes(); loadPoints(); refreshPois(); status('¡Bienvenido a Avanzada! 🧭', 3000);
       } catch (err) { logout(err.message); }
     } }
   ]);
@@ -1444,18 +1444,36 @@ async function verifyAccess() {
       return logout(st && st.prueba_terminada ? TRIAL_OVER : 'Tu acceso a Avanzada se ha retirado. Habla con el administrador.');
     }
     rpc('apps_status').then(st => { trialDays = st?.dias_prueba ?? null; }).catch(() => {});
-    checkRequests(); novedades(); startInstr(); flushInstr();
+    checkRequests(); novedades(); startInstr(); flushInstr(); loadAvatar();
   } catch (err) {
     if (/refresh|invalid|expired|not found|JWT/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
   }
 }
 const isAdmin = () => !!(profile && profile.approved && profile.role === 'admin');
 
+// ---- mi avatar: el dibujo es común a la familia (rancho/familia/avatar.js) y va en la cuenta; aquí lleva el equipo de explorador
+const avKey = () => 'avatar.' + (session?.user?.id || 'x');
+function paintMe() { if (session && window.Avatar) $('meBtn').innerHTML = Avatar.mine(store.get(avKey(), null), session.user.id, 'avanzada'); }
+async function loadAvatar() {
+  paintMe(); if (!session || !navigator.onLine || !window.Avatar) return;
+  try { const u = await api('/auth/v1/user'); if (!session || u?.id !== session.user.id) return; store.set(avKey(), Avatar.from(u)); paintMe(); } catch {}
+}
+function avatarSheet() {
+  Avatar.edit({ app: 'avanzada', id: session.user.id, state: store.get(avKey(), null), sheet: (t, html) => { openSheet(t, html); return $('sheetBody'); }, close: closeSheet, toast: t => status(esc(t), 3000),
+    save: async st => {
+      const next = await Avatar.store(st, 'avanzada', () => api('/auth/v1/user'), data => api('/auth/v1/user', { method: 'PUT', body: { data } }));
+      store.set(avKey(), next); paintMe();
+      rpc('instr_set_avatar', { p_avatar: next.c }).catch(() => {});   // para su unidad de Instrucción, si la tiene
+    } });
+}
+$('meBtn').onclick = () => accountSheet();
+paintMe();
 // «Mi cuenta» es común a toda la familia (rancho/familia/cuenta.js); aquí solo va lo particular de Avanzada
 function accountSheet() {
   TrincheraCuenta.open({
     app: 'avanzada', version: APP_VERSION, versionKey: 'web', name: profile?.name, email: session?.user?.email, admin: isAdmin(), requests: requests.length, trialDays,
     own: [
+      { icon: '🙂', label: 'Mi avatar', fn: avatarSheet },
       { icon: '🔔', label: 'Fuera de ruta', sub: `a ${store.get('offRoute', 30)} m`, fn: offRouteSheet },
       { icon: '🗺️', label: 'Mapas', sub: 'guardados', fn: storageInfo },
       { icon: 'ℹ️', label: 'Ayuda', fn: () => alertSheet('Avanzada ' + APP_VERSION, HELP) },
@@ -2094,7 +2112,10 @@ FUENTES
 // ------------------------------------------------------------------ arranque
 if (session) { verifyAccess(); setTimeout(startInstr, 1500); } else showLogin();
 window.addEventListener('online', () => { verifyAccess(); syncRoutes(); syncPoints(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncRoutes(); syncPoints(); } });
+// Apunta el último acceso (se ve en Usuarios): al abrir la app y al volver a ella, como mucho una vez cada 10 minutos
+let seenAt = Date.now();   // al abrir ya lo apunta verifyAccess
+function touchSeen() { if (!session || !navigator.onLine || Date.now() - seenAt < 6e5) return; seenAt = Date.now(); rpc('touch').catch(() => { seenAt = 0; }); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncRoutes(); syncPoints(); touchSeen(); } });
 loadPois(); loadRoutes(); loadPoints();
 drawZones(); checkUnsaved();
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
